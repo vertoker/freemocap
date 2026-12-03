@@ -15,12 +15,11 @@ DEFAULT_ARMATURE_REST_POSE: ArmatureRestPose = "tpose"
 
 
 class BlenderExportConfig(BaseModel):
-    """Options forwarded to the freemocap_blender_addon for the Blender export.
+    """Options for Blender export. Both detectors support model file formats.
 
-    These travel to Blender as a serialized argument on the subprocess command
-    line, so they must stay JSON-serializable. The addon ignores options it does
-    not recognize, which lets this model grow ahead of the addon release it is
-    paired with.
+    Rest-pose presets and marker cleanup are provided by the MediaPipe add-on.
+    RTMPose uses a recorded pose as the armature reference and exports the
+    computed trajectories directly.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")

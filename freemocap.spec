@@ -252,27 +252,12 @@ a = Analysis(
 # ── Blender export resources ──
 # Blender executes this script using Blender's own Python interpreter. It must
 # therefore exist as a real source file outside PyInstaller's embedded archive.
-blender_export_script = os.path.join(
-    SPECPATH,
-    "freemocap",
-    "core",
-    "blender",
-    "helpers",
-    "run_blender_export.py",
-)
-
-if not os.path.isfile(blender_export_script):
-    raise FileNotFoundError(
-        f"Blender export script not found: {blender_export_script}"
-    )
-
-a.datas.append(
-    (
-        "freemocap/core/blender/helpers/run_blender_export.py",
-        blender_export_script,
-        "DATA",
-    )
-)
+for script_name in ("run_blender_export.py", "run_rtmpose_export.py"):
+    script_path = Path("freemocap/core/blender/helpers") / script_name
+    blender_export_script = Path(SPECPATH) / script_path
+    if not blender_export_script.is_file():
+        raise FileNotFoundError(f"Blender export script not found: {blender_export_script}")
+    a.datas.append((script_path.as_posix(), str(blender_export_script), "DATA"))
 
 # Blender also needs the add-on as loose Python source files because Blender's
 # Python interpreter cannot import it from PyInstaller's embedded PYZ archive.

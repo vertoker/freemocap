@@ -35,7 +35,7 @@ def _blender_input_files_for(detector: str) -> list[str]:
 # meant an rtmpose recording always failed the pre-flight check with "missing
 # mediapipe_*.npy" and could never be exported to Blender at all.
 BLENDER_INPUT_FILES_BY_DETECTOR: dict[str, list[str]] = {
-    "rtmpose": _blender_input_files_for("rtmpose"),
+    "rtmpose": [f"rtmpose_{aspect}_3d_xyz.npy" for aspect in ("body", "left_hand", "right_hand", "face")],
     "mediapipe": _blender_input_files_for("mediapipe"),
 }
 
@@ -61,10 +61,13 @@ def detect_blender_input_detector(output_data: Path) -> str:
     Falls back to the default so the caller still gets a useful "missing files" list
     naming real filenames instead of an empty one.
     """
+    timestamps = {}
     for detector in BLENDER_INPUT_FILES_BY_DETECTOR:
-        if (output_data / f"{detector}_body_3d_xyz.npy").exists():
-            return detector
-    return DEFAULT_BLENDER_INPUT_DETECTOR
+        try:
+            timestamps[detector] = (output_data / f"{detector}_body_3d_xyz.npy").stat().st_mtime_ns
+        except FileNotFoundError:
+            continue
+    return max(timestamps, key=timestamps.__getitem__, default=DEFAULT_BLENDER_INPUT_DETECTOR)
 
 STAGE_RAW_VIDEOS = "Synchronized videos"
 STAGE_CALIBRATION = "Calibration"
@@ -118,7 +121,7 @@ def missing_blender_input_files(
     return [
         name
         for name in BLENDER_INPUT_FILES_BY_DETECTOR[detector]
-        if not _find_blender_input_file(output_data, name).exists()
+        if not resolve_blender_input_file(output_data, name).exists()
     ]
 
 
@@ -229,7 +232,7 @@ def _build_blender_inputs_stage(
 
     files = [
         _file_status(
-            _find_blender_input_file(output_data, name),
+            resolve_blender_input_file(output_data, name),
             display_name=name,
         )
         for name in BLENDER_INPUT_FILES_BY_DETECTOR[detector]
@@ -280,7 +283,7 @@ def _build_blender_scene_stage(recording_folder: Path) -> tuple[StageStatus, Pat
     )
 
 
-def _find_blender_input_file(
+def resolve_blender_input_file(
     output_data: Path,
     filename: str,
 ) -> Path:

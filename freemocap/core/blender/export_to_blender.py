@@ -1,18 +1,20 @@
 import inspect
 import json
 import logging
+import shutil
 import subprocess
 from pathlib import Path
-from typing import List
+from tempfile import TemporaryDirectory
 
 import freemocap_blender_addon
 
 from freemocap.core.blender.helpers import run_blender_export as run_blender_export_module
 from freemocap.core.blender.helpers.run_blender_export import run_blender_export
 from freemocap.core.blender.helpers.get_best_guess_of_blender_path import get_best_guess_of_blender_path
+from freemocap.core.tasks.mocap.mocap_helpers.recording_framerate import get_recording_framerate
 from freemocap.system.recording_status.recording_status import (
+    resolve_blender_input_file,
     raise_if_not_blender_ready,
-    detect_blender_input_detector,
 )
 from freemocap.utilities.open_file import open_file
 
@@ -36,7 +38,7 @@ OLD_REPROJECTION_ERROR_NPY_FILE_NAME = "mediapipe3dData_numFrames_numTrackedPoin
 OLD_DATA_3D_NPY_FILE_NAME = "mediaPipeSkel_3d_body_hands_face.npy"
 
 
-def run_subprocess(command_list: List[str]):
+def run_subprocess(command_list: list[str]):
     logger.debug(f"Running subprocess with command list: {command_list}")
     process = subprocess.Popen(command_list, shell=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return process
@@ -71,6 +73,48 @@ def _addon_config_payload(blender_export_config: dict | None) -> dict:
     return payload
 
 
+def _export_rtmpose(recording: Path, destination: Path, blender: Path, settings: dict) -> None:
+    from skellyforge.skellymodels.models.tracking_model_info import RTMPoseModelInfo
+
+    model = RTMPoseModelInfo()
+    aspects = ("body", "left_hand", "right_hand", "face")
+    formats = list(dict.fromkeys(settings["formats"]))
+    options = {
+        "recording_name": recording.name,
+        "fps": get_recording_framerate(recording) or 30.0,
+        "formats": formats,
+        "tracked_points": {aspect: list(model.aspects[aspect].tracked_points_names) for aspect in aspects},
+        "inputs": {
+            aspect: str(resolve_blender_input_file(recording / "output_data", f"rtmpose_{aspect}_3d_xyz.npy"))
+            for aspect in aspects
+        },
+    }
+    script = Path(run_blender_export_module.__file__).with_name("run_rtmpose_export.py")
+    with TemporaryDirectory(prefix=".freemocap-blender-", dir=destination.parent) as temp:
+        staged = Path(temp) / destination.name
+        command = [
+            str(blender), "--factory-startup", "--background", "--python-exit-code", "1",
+            "--python", str(script), "--", str(staged), json.dumps(options),
+        ]
+        process = run_subprocess(command)
+        stdout, _ = process.communicate()
+        log = stdout.decode(errors="replace") if stdout else ""
+        logger.debug("RTMPose Blender export output:\n%s", log)
+        if process.returncode:
+            raise RuntimeError(f"Blender RTMPose export failed (exit {process.returncode}):\n{log[-4000:]}")
+
+        model_paths = [Path(temp) / "3d_models" / f"{recording.name}.{extension}" for extension in formats]
+        for path in [staged, *model_paths]:
+            if not path.is_file() or path.stat().st_size == 0:
+                raise RuntimeError(f"Blender did not produce {path.name}")
+        if model_paths:
+            model_dir = recording / "3d_models"
+            model_dir.mkdir(exist_ok=True)
+            for path in model_paths:
+                shutil.move(path, model_dir / path.name)
+        staged.replace(destination)
+
+
 def export_to_blender(
         recording_folder_path: str|Path,
         detector:str,
@@ -79,24 +123,28 @@ def export_to_blender(
         open_file_on_completion:bool=True,
         blender_export_config: dict|None=None,
 ):
-    if detector != "mediapipe":
-        message = (
-            f"Blender export skipped: recording was processed with '{detector}', but the "
-            "freemocap_blender_addon only supports MediaPipe output so far. Re-process with "
-            "MediaPipe to export to Blender."
-        )
-        logger.warning(message)
-        raise ValueError(message)
+    if detector not in {"mediapipe", "rtmpose"}:
+        raise ValueError(f"Unsupported Blender export detector: {detector}")
 
     raise_if_not_blender_ready(recording_folder_path, 
                                detector = detector)
 
     if blender_exe_path is None:
-        blender_exe_path:Path = Path(get_best_guess_of_blender_path())
-        if not blender_exe_path.is_file():
-            raise RuntimeError(f"Blender executable not found at: {blender_exe_path}")
+        blender_exe_path = get_best_guess_of_blender_path()
+    if not blender_exe_path or not Path(blender_exe_path).is_file():
+        raise RuntimeError(f"Blender executable not found at: {blender_exe_path}")
     if blend_file_path is None:
         blend_file_path = Path(recording_folder_path)/f"{Path(recording_folder_path).stem}.blend"
+
+    if detector == "rtmpose":
+        from freemocap.core.blender.blender_export_config import BlenderExportConfig
+
+        settings = BlenderExportConfig.model_validate(blender_export_config or {}).model_dump()
+        destination = Path(blend_file_path).resolve()
+        _export_rtmpose(Path(recording_folder_path).resolve(), destination, Path(blender_exe_path), settings)
+        if open_file_on_completion:
+            subprocess.Popen([str(blender_exe_path), str(destination)], shell=False)
+        return
 
     # Resolve the site-packages directory containing freemocap_blender_addon
     # so we can inject it into Blender's sys.path (no addon installation needed)

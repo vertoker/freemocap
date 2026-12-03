@@ -30,7 +30,7 @@ const MOCAPBlenderSettings: React.FC<MOCAPBlenderSettingsProps> = ({
   const dispatch = useAppDispatch();
   const blenderExportConfig = useAppSelector(selectMocapBlenderExportConfig);
 
-  const { mocapRecordingPath, detectorType } = useMocap();
+  const { mocapRecordingPath } = useMocap();
   const { api, isElectron } = useElectronIPC();
   const {
     effectiveBlenderExePath,
@@ -90,12 +90,7 @@ const MOCAPBlenderSettings: React.FC<MOCAPBlenderSettingsProps> = ({
     }
   };
 
-  // The freemocap_blender_addon only understands MediaPipe output so far -
-  // an rtmpose recording's Blender export is turned off client-side to match.
-  const blenderSupported = detectorType === "mediapipe";
-
   const canExport =
-    blenderSupported &&
     !!mocapRecordingPath &&
     !!effectiveBlenderExePath &&
     !isExporting;
@@ -186,26 +181,18 @@ const MOCAPBlenderSettings: React.FC<MOCAPBlenderSettingsProps> = ({
               : "Click to browse for blender.exe"}
         </p>
 
-        {!blenderSupported && (
-          <p className="text sm text-gray p-1">
-            Blender export only supports MediaPipe output right now - switch the detector
-            to MediaPipe to enable it.
-          </p>
-        )}
-
         {/* Toggles */}
         <ToggleComponent
           text="Export to Blender after mocap processing"
-          isToggled={exportToBlenderEnabled && blenderSupported}
+          isToggled={exportToBlenderEnabled}
           onToggle={setExportToBlenderEnabled}
-          disabled={!blenderSupported}
         />
 
         <ToggleComponent
           text="Auto-open .blend file in Blender when done"
-          isToggled={autoOpenBlendFile && blenderSupported}
+          isToggled={autoOpenBlendFile}
           onToggle={setAutoOpenBlendFile}
-          disabled={!blenderSupported}
+          disabled={!exportToBlenderEnabled}
         />
 
         <SubactionHeader text="3D Model Export" />
@@ -220,15 +207,14 @@ const MOCAPBlenderSettings: React.FC<MOCAPBlenderSettingsProps> = ({
               onChange={(e) =>
                 handleModelFormatToggle(format.value, e.target.checked)
               }
-              disabled={!blenderSupported}
-            />
+                />
           ))}
         </div>
 
         <SubactionHeader text="Armature" />
 
         <div className="flex p-1 flex-row gap-1 items-center justify-content-space-between">
-          <span className="text sm">Rest Pose</span>
+          <span className="text sm">Rest Pose (MediaPipe only)</span>
           <NameDropdownSelector
             options={ARMATURE_REST_POSES.map((pose) => pose.label)}
             initialValue={restPoseLabel}
@@ -236,7 +222,7 @@ const MOCAPBlenderSettings: React.FC<MOCAPBlenderSettingsProps> = ({
           />
         </div>
 
-        <SubactionHeader text="Animation Cleanup (Experimental)" />
+        <SubactionHeader text="Animation Cleanup (MediaPipe only, experimental)" />
 
         <ToggleComponent
           text="Apply Foot Locking"
@@ -244,7 +230,6 @@ const MOCAPBlenderSettings: React.FC<MOCAPBlenderSettingsProps> = ({
           onToggle={(checked) =>
             dispatch(blenderExportConfigUpdated({ apply_foot_locking: checked }))
           }
-          disabled={!blenderSupported}
         />
 
         <ToggleComponent
@@ -257,7 +242,6 @@ const MOCAPBlenderSettings: React.FC<MOCAPBlenderSettingsProps> = ({
               }),
             )
           }
-          disabled={!blenderSupported}
         />
 
         <ButtonSm
@@ -267,11 +251,7 @@ const MOCAPBlenderSettings: React.FC<MOCAPBlenderSettingsProps> = ({
           className="full-width quaternary mt-3"
           tooltip={true}
           tooltipPosition="pos-bottom-left"
-          tooltipText={
-            blenderSupported
-              ? "Send your motion capture recording to Blender for further processing"
-              : "Blender export only supports MediaPipe output right now"
-          }
+          tooltipText="Send your motion capture recording to Blender for further processing"
         />
 
         <ButtonSm
