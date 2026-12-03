@@ -73,7 +73,9 @@ export const CameraSettingsModal: React.FC<CameraSettingsModalProps> = ({camera,
     const config = camera.desiredConfig;
     const isManual = config.exposure_mode === 'MANUAL';
     const targetFps = config.framerate > 0 ? config.framerate : 30;
-    const exposureLimit = Math.floor(-Math.log2(targetFps));
+    const exposureLimit = -Math.ceil(Math.log2(targetFps));
+    const windowsCapture = window.electronAPI?.platform === 'win32';
+    const maxExposure = windowsCapture ? Math.min(EXPOSURE_MAX, exposureLimit) : EXPOSURE_MAX;
 
     return ReactDOM.createPortal(
         <div
@@ -151,15 +153,20 @@ export const CameraSettingsModal: React.FC<CameraSettingsModalProps> = ({camera,
                 {isManual && (
                     <Row label="Change exposure" indent>
                         <ValueSelector
-                            value={Math.max(EXPOSURE_MIN, Math.min(EXPOSURE_MAX, config.exposure ?? -7))}
+                            value={Math.max(EXPOSURE_MIN, Math.min(maxExposure, config.exposure ?? -7))}
                             min={EXPOSURE_MIN}
-                            max={EXPOSURE_MAX}
+                            max={maxExposure}
                             unit=""
                             onChange={v => handleConfigChange({exposure: v})}
                         />
                     </Row>
                 )}
-                {isManual && config.exposure > exposureLimit && (
+                {isManual && maxExposure < EXPOSURE_MAX && (
+                    <p className="text sm">
+                        {t("exposureFramerateLimit", {fps: targetFps, limit: maxExposure})}
+                    </p>
+                )}
+                {isManual && !windowsCapture && config.exposure > exposureLimit && (
                     <p className="text sm" role="status">
                         {t("exposureFramerateWarning", {fps: targetFps, limit: exposureLimit})}
                     </p>

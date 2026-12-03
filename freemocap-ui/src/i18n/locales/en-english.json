@@ -139,6 +139,7 @@
   "framerate": "Framerate",
   "exposure": "Exposure",
   "exposureFramerateWarning": "This exposure can lower the frame rate. For {{fps}} FPS, set it to {{limit}} or lower.",
+  "exposureFramerateLimit": "Longest exposure at {{fps}} FPS is {{limit}}.",
   "fileLabel": "File",
   "timeDelta": "Time delta",
   "pathLabel": "Path",

@@ -1,6 +1,7 @@
 """Windows FFmpeg DirectShow capture used by the SkellyCam worker."""
 import hashlib
 import logging
+import math
 import subprocess
 import threading
 import time
@@ -25,8 +26,17 @@ def match_dshow_path(path, devices):
     return matches[0]
 
 
+def capture_framerate(framerate):
+    return framerate if framerate > 0 else 30
+
+
+def max_manual_exposure(framerate):
+    # DirectShow exposure is 2**value seconds. Keep it within one frame period.
+    return -math.ceil(math.log2(capture_framerate(framerate)))
+
+
 def build_command(ffmpeg, path, config):
-    fps = config.framerate if config.framerate > 0 else 30
+    fps = capture_framerate(config.framerate)
     return [str(ffmpeg), '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'warning',
             '-filter_threads', '1', '-rtbufsize', '64M', '-f', 'dshow', '-threads', '1',
             '-vcodec', 'mjpeg', '-video_size', f'{config.resolution.width}x{config.resolution.height}',

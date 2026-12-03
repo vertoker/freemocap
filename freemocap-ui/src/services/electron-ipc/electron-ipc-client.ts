@@ -5,6 +5,7 @@ import type {AppAPI} from '../../../electron/main/api';
 
 // Type for the electron API exposed via preload
 interface ElectronAPI {
+    platform: NodeJS.Platform;
     // Resolved synchronously at preload time — override-or-default, never empty.
     // See electron/main/base-folder.ts (getBaseDataFolder) and electron/preload/index.ts.
     baseDataFolder: string;

@@ -5,6 +5,8 @@ import inspect
 import logging
 import sys
 
+from freemocap.core.camera.ffmpeg_capture import max_manual_exposure
+
 logger = logging.getLogger(__name__)
 _active_capture = None
 
@@ -57,11 +59,21 @@ def create_capture(config, retry_count=5):
         path = resolve_device_path(config.camera_id, dshow_devices + msmf_devices)
     dshow_path = match_dshow_path(path, dshow_devices)
     global _active_capture
+    config = limit_manual_exposure(config)
     capture = FFmpegCapture(dshow_path, config)
     _active_capture = capture
     if config.exposure_mode == 'RECOMMEND':
         config = configure_exposure(capture, config)
     return capture, config
+
+
+def limit_manual_exposure(config):
+    limit = max_manual_exposure(config.framerate)
+    if config.exposure_mode == 'AUTO' or config.exposure <= limit:
+        return config
+    logger.info('Camera %s: limiting exposure from %d to %d for the capture rate',
+                config.camera_id, config.exposure, limit)
+    return config.model_copy(update={'exposure': limit})
 
 
 def configure_exposure(capture, config):
@@ -70,8 +82,12 @@ def configure_exposure(capture, config):
             'skellycam.core.camera.opencv.opencv_helpers.recommend_camera_exposure_setting'
         )
         recommend.capture_frame_with_exposure = inspect.unwrap(recommend.capture_frame_with_exposure)
-        recommend.find_optimal_exposure_setting = inspect.unwrap(recommend.find_optimal_exposure_setting)
-        exposure = inspect.unwrap(recommend.get_recommended_cv2_cap_exposure)(capture)
+        limit = max_manual_exposure(config.framerate)
+        highest = min(recommend.MAX_EXPOSURE, limit)
+        candidates = list(range(min(recommend.MIN_EXPOSURE, highest), highest + 1))
+        best = inspect.unwrap(recommend.find_optimal_exposure_setting)(capture, candidates)
+        # If the brightest usable candidate was still closest, use it at the frame-rate limit.
+        exposure = best if best == limit else best - 1
         config = config.model_copy(update={'exposure_mode': 'MANUAL', 'exposure': exposure})
     capture.set_exposure(config.exposure_mode, config.exposure)
     return config
@@ -83,6 +99,7 @@ def apply_configuration(cv2_vid_capture, prior_config, config):
         config = copy.copy(config)
         config.resolution = prior_config.resolution
         config.framerate = prior_config.framerate
+    config = limit_manual_exposure(config)
     if config.exposure_mode != prior_config.exposure_mode or config.exposure != prior_config.exposure:
         config = configure_exposure(cv2_vid_capture, config)
     return config
