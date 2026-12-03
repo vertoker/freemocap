@@ -143,12 +143,20 @@ async def start_calibration_recording(
     try:
         recording_info = request.to_recording_info()
         _reject_if_recording_directory_not_empty(recording_info)
-        await get_freemocap_app().start_recording_all(recording_info=recording_info)
+        app = get_freemocap_app()
+        preview_ids = app.realtime_pipeline_manager.start_calibration_previews(
+            camera_groups=list(app.camera_group_manager.camera_groups.values()),
+            board=request.calibration_config.charuco_board,
+        )
+        try:
+            await app.start_recording_all(recording_info=recording_info)
+        except Exception:
+            app.realtime_pipeline_manager.stop_calibration_previews(preview_ids)
+            raise
         logger.info(f"Starting calibration recording: {recording_info}")
 
         # Notify realtime pipelines that a calibration recording has started
         # so the CharucoRecorderNode can begin buffering observations.
-        app = get_freemocap_app()
         for pipeline in app.realtime_pipeline_manager.pipelines.values():
             if pipeline.alive:
                 pipeline.pubsub.publish(
@@ -191,6 +199,7 @@ async def stop_calibration_recording(
     try:
         recording_info = await app.stop_recording_all()
         if recording_info is None:
+            app.realtime_pipeline_manager.stop_calibration_previews()
             logger.warning("No active recording to stop")
             return {"success": True}
 
@@ -218,6 +227,7 @@ async def stop_calibration_recording(
                         f"[{pipeline.id}]"
                     )
 
+        app.realtime_pipeline_manager.stop_calibration_previews()
         logger.info(f"Recording stopped - saved to: {recording_info.full_recording_path}")
         pipeline = await app.create_posthoc_calibration_pipeline(
             recording_info=recording_info,

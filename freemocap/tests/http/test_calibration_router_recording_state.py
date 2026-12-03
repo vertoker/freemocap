@@ -66,6 +66,9 @@ class TestCalibrationRecordingStatePublishing:
             "calibrationRecordingDirectory": "/tmp/test",
         })
         assert response.status_code == 200
+        preview_call = mock_app.realtime_pipeline_manager.start_calibration_previews.call_args
+        assert preview_call.kwargs["board"].squares_x == 7
+        assert preview_call.kwargs["board"].squares_y == 5
 
         # Verify publish was called on each alive pipeline
         for pipeline in mock_app.realtime_pipeline_manager.pipelines.values():
@@ -91,6 +94,7 @@ class TestCalibrationRecordingStatePublishing:
             },
         })
         assert response.status_code == 200
+        mock_app.realtime_pipeline_manager.stop_calibration_previews.assert_called_once_with()
 
         # Verify publish was called on each alive pipeline
         for pipeline in mock_app.realtime_pipeline_manager.pipelines.values():

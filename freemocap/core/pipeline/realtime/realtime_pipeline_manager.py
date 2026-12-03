@@ -19,9 +19,12 @@ from dataclasses import dataclass, field
 from skellycam.core.camera_group.camera_group import CameraGroup
 from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry
 from skellycam.core.types.type_overloads import CameraIdString
+from skellytracker.core.detectors.keypoint_detectors.charuco import CharucoBoardDefinition
 
 from freemocap.core.pipeline.abcs.pipeline_manager_abc import PipelineManagerABC
+from freemocap.core.pipeline.realtime.camera_node_config import CameraNodeConfig
 from freemocap.core.pipeline.realtime.realtime_aggregator_node import RealtimePipelineConfig
+from freemocap.core.pipeline.realtime.realtime_aggregator_node_config import RealtimeAggregatorNodeConfig
 from freemocap.core.pipeline.realtime.realtime_pipeline import RealtimePipeline
 from freemocap.core.types.type_overloads import PipelineIdString
 from freemocap.core.viz.frontend_payload import FrontendTrackingPacket
@@ -42,6 +45,7 @@ class RealtimePipelineManager(PipelineManagerABC):
     worker_registry: WorkerRegistry
     lock: multiprocessing.synchronize.Lock = field(default_factory=multiprocessing.Lock)
     pipelines: dict[PipelineIdString, RealtimePipeline] = field(default_factory=dict)
+    _calibration_preview_ids: set[PipelineIdString] = field(default_factory=set, init=False)
 
     # ------------------------------------------------------------------
     # Pipeline CRUD
@@ -110,6 +114,40 @@ class RealtimePipelineManager(PipelineManagerABC):
                     return pipeline
         return None
 
+    def start_calibration_previews(
+        self, *, camera_groups: list[CameraGroup], board: CharucoBoardDefinition,
+    ) -> set[PipelineIdString]:
+        """Provide live board observations for groups that are only streaming video."""
+        covered_groups = {p.camera_group_id for p in self.pipelines.values() if p.alive}
+        started: set[PipelineIdString] = set()
+        for group in camera_groups:
+            if group.id in covered_groups:
+                continue
+            config = RealtimePipelineConfig(
+                camera_node_config=CameraNodeConfig(charuco_board=board, skeleton_tracking_enabled=False),
+                aggregator_config=RealtimeAggregatorNodeConfig(triangulation_enabled=False),
+            )
+            try:
+                pipeline = self.create_pipeline(camera_group=group, pipeline_config=config)
+            except Exception:
+                logger.exception("Could not start live calibration preview for camera group %s", group.id)
+                continue
+            started.add(pipeline.id)
+            self._calibration_preview_ids.add(pipeline.id)
+        return started
+
+    def stop_calibration_previews(self, pipeline_ids: set[PipelineIdString] | None = None) -> None:
+        with self.lock:
+            retired = self._calibration_preview_ids.copy() if pipeline_ids is None else self._calibration_preview_ids & pipeline_ids
+            self._calibration_preview_ids.difference_update(retired)
+            for pipeline_id in retired:
+                pipeline = self.pipelines.pop(pipeline_id, None)
+                if pipeline is not None:
+                    try:
+                        pipeline.shutdown()
+                    except Exception:
+                        logger.exception("Could not stop live calibration preview %s", pipeline_id)
+
     # ------------------------------------------------------------------
     # Frontend payload streaming
     # ------------------------------------------------------------------
@@ -137,4 +175,5 @@ class RealtimePipelineManager(PipelineManagerABC):
             for pipeline in self.pipelines.values():
                 pipeline.shutdown()
             self.pipelines.clear()
+            self._calibration_preview_ids.clear()
         logger.info("RealtimePipelineManager: all pipelines shut down")
