@@ -7,6 +7,7 @@ import {
     Camera,
     detectCameras,
     selectCameras,
+    selectError,
     selectConnectedCameras,
     selectFilterVirtualCameras,
     selectIsLoading,
@@ -25,6 +26,7 @@ export const CameraConfigTreeView: React.FC = () => {
 
     const cameras = useAppSelector(selectCameras);
     const isLoading = useAppSelector(selectIsLoading);
+    const error = useAppSelector(selectError);
     const connectedCameras = useAppSelector(selectConnectedCameras);
     const isPaused = useAppSelector(selectIsPaused);
     const filterVirtualCameras = useAppSelector(selectFilterVirtualCameras);
@@ -50,6 +52,8 @@ export const CameraConfigTreeView: React.FC = () => {
                     <CameraHeaderActions />
                 </div>
             </div>
+
+            {error && <p className="text sm text-error p-1" role="alert">{error}</p>}
 
             {/* Camera list */}
             <div className="camera-list-container min-h-0 flex-1 flex flex-col overflow-y overflow-x-hidden z-1 pos-rel">

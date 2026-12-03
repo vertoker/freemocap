@@ -8,11 +8,35 @@ from unittest.mock import Mock
 
 import numpy as np
 
-from freemocap.core.camera.ffmpeg_capture import build_command, match_dshow_path, max_manual_exposure, resolve_device_path
-from freemocap.core.camera.ffmpeg_worker import apply_configuration
+from freemocap.core.camera.ffmpeg_capture import FFmpegCapture, build_command, match_dshow_path, max_manual_exposure, resolve_device_path
+from freemocap.core.camera.ffmpeg_worker import apply_configuration, check_framerate_reset
 
 
 class CaptureTests(unittest.TestCase):
+    def test_watchdog_uses_negotiated_slow_group_rate(self):
+        config = SimpleNamespace(camera_id='test', framerate=30)
+        capture = Mock()
+        frame = SimpleNamespace(frame_metadata=SimpleNamespace(frame_number=[150]))
+        with unittest.mock.patch('freemocap.core.camera.ffmpeg_worker.time.perf_counter_ns', return_value=100_000_000):
+            result = check_framerate_reset(config, capture, frame, 30, 0, group_framerate=10)
+        self.assertEqual(result, (config, capture, 0))
+        capture.release.assert_not_called()
+
+    def test_driver_rejection_disables_exposure_control_without_closing_capture(self):
+        capture = FFmpegCapture.__new__(FFmpegCapture)
+        capture._config = SimpleNamespace(camera_id='osmo')
+        exposure = Mock()
+        exposure.set_exposure.side_effect = OSError('Set exposure failed (HRESULT 0x80070490)')
+        capture._exposure = exposure
+        capture._closed = False
+        capture._process = Mock()
+        capture._process.poll.return_value = None
+
+        self.assertFalse(capture.set_exposure('MANUAL', -7))
+        exposure.close.assert_called_once()
+        self.assertFalse(capture.exposure_supported)
+        self.assertTrue(capture.isOpened())
+
     def test_ffmpeg_retrieval_keeps_pixels_and_frame_metadata(self):
         from skellycam.core.types.numpy_record_dtypes import FRAME_METADATA_DTYPE
         from freemocap.core.camera.ffmpeg_worker import get_frame
@@ -51,7 +75,7 @@ class CaptureTests(unittest.TestCase):
                             for frame in container.decode(video=0)]
             np.testing.assert_allclose(averages, [32, 96, 160, 224], atol=5)
 
-    def test_ffmpeg_recorder_uses_capture_rate_for_synchronized_video(self):
+    def test_ffmpeg_recorder_uses_group_rate_for_synchronized_video(self):
         import av
         from skellycam.core.camera.config.camera_config import CameraConfig
         from skellycam.core.recorders.videos.recording_info import RecordingInfo
@@ -60,8 +84,9 @@ class CaptureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             recorder = FFmpegVideoRecorder.create(
                 recording_info=RecordingInfo(recording_directory=folder, recording_name='test'),
-                config=CameraConfig(framerate=0, writer_fourcc='X264'),
+                config=CameraConfig(framerate=60, writer_fourcc='X264'),
                 framerate=34.8,
+                group_framerate=30,
             )
             width, height = recorder.video_image_shape
             recorder.video_writer.write(np.zeros((height, width, 3), dtype=np.uint8))

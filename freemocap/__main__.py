@@ -23,8 +23,10 @@ async def main(force_preferred_port:bool=True) -> None:
     # and children never call `main()`.
     from freemocap.core.ffmpeg.check_ffmpeg import configure_bundled_ffmpeg
     from freemocap.core.camera.ffmpeg_worker import install_windows_camera_backend
+    from freemocap.core.camera.group_orchestration import install_camera_group_guard
     configure_bundled_ffmpeg()
     install_windows_camera_backend()
+    install_camera_group_guard()
 
     import uvicorn
     from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry

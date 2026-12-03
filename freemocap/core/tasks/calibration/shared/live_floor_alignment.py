@@ -39,7 +39,7 @@ def find_live_floor(
             continue
 
         corners, ids, _, _ = detector.detectBoard(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
-        if ids is None or len(ids) != board.n_corners:
+        if ids is None:
             continue
         reference = FloorReference(
             board=board, camera_name=camera.id, image_size=camera.image_size,

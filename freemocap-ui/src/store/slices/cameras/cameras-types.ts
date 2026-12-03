@@ -109,6 +109,7 @@ export interface DetectCamerasResponse {
         camera_id: string;
         index: number;
         name: string;
+        path?: string | null;
         vendor_id?: string;
         product_id?: string;
     }>;

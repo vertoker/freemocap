@@ -13,6 +13,7 @@ import {serverStateReceived, serverDisconnected} from '../connection/connection-
 import {
     buildPersistedEntry,
     clearPersistedCameraSettings,
+    loadPersistedCameraSettings,
     PersistedCameraSettingsMap,
     savePersistedCameraSettings,
 } from './camera-settings-storage';
@@ -20,7 +21,8 @@ import {loadFromStorage} from '../../persistence';
 
 // Persist all current camera desired configs + selection to localStorage
 function persistAllCameraSettings(state: CamerasState): void {
-    const settingsMap: PersistedCameraSettingsMap = {};
+    let settingsMap: PersistedCameraSettingsMap;
+    try { settingsMap = loadPersistedCameraSettings(); } catch { settingsMap = {}; }
     for (const camera of state.cameras) {
         settingsMap[camera.id] = buildPersistedEntry(camera.desiredConfig, camera.selected, camera.realtimeEnabled);
     }
@@ -169,6 +171,10 @@ export const cameraSlice = createSlice({
             })
             .addCase(camerasConnectOrUpdate.fulfilled, (state, action) => {
                 state.isLoading = false;
+                const unavailable = state.cameras.filter(camera => camera.selected && !(camera.id in action.payload.camera_configs));
+                if (unavailable.length > 0) {
+                    state.error = `No stream from ${unavailable.map(camera => camera.name).join(', ')}`;
+                }
                 // Update both actual and desired configs from server response
                 Object.entries(action.payload.camera_configs).forEach(
                     ([cameraId, config]) => {

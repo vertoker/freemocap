@@ -98,7 +98,7 @@ export function CalibrationFloorControl({calibrationPath, board, hasCalibratedCa
     else if (error) status = error;
     else if (previewError) status = previewError;
     else if (appliedCamera) status = `Floor set from camera ${appliedCamera}. You can lift the board.`;
-    else if (readyCamera) status = `Camera ${readyCamera} sees the full board.`;
+    else if (readyCamera) status = `Camera ${readyCamera} has a usable board view.`;
 
     return <details className="calibration-floor" onToggle={event => {
         setOpen(event.currentTarget.open);

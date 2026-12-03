@@ -37,11 +37,11 @@ class NvencVideoWriter(PyavVideoWriter):
 class FFmpegVideoRecorder(VideoRecorder):
     @classmethod
     def create(cls, recording_info: RecordingInfo | None, config: CameraConfig,
-               framerate: float | None = None) -> 'FFmpegVideoRecorder':
+               framerate: float | None = None, *, group_framerate: float | int | None = None) -> 'FFmpegVideoRecorder':
         # All files in the synchronized group need a common playback time base.
         # The per-camera rolling median is biased by missed frames and delivery jitter.
         if config.writer_fourcc in WEB_COMPATIBLE_CODECS:
-            framerate = float(capture_framerate(config.framerate))
+            framerate = float(capture_framerate(config.framerate if group_framerate is None else group_framerate))
         return super().create(recording_info=recording_info, config=config, framerate=framerate)
 
     def _initialize_video_writer(self) -> None:

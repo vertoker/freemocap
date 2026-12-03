@@ -19,28 +19,16 @@ import NameDropdownSelector from '@/components/ui-components/NameDropdownSelecto
 import {Row} from '@/components/ui-components/Row';
 import SegmentedControl from '@/components/ui-components/SegmentedControl';
 import ValueSelector from '@/components/ui-components/ValueSelector';
-import useDraggableTooltips from '@/hooks/useDraggableTooltips';
+import {serverUrls} from '@/constants/server-urls';
+import {type CameraMode, validModes, resolutionOptions, frameRateOptions} from './camera-modes';
 interface CameraSettingsModalProps {
     camera: Camera;
     initialPos: {top: number; left: number};
     onClose: () => void;
 }
 
-const PRESET_RESOLUTIONS = [
-    {width: 640, height: 480, label: '640 × 480'},
-    {width: 1280, height: 720, label: '1280 × 720'},
-    {width: 1920, height: 1080, label: '1920 × 1080'},
-];
-
 const EXPOSURE_MIN = -13;
 const EXPOSURE_MAX = -4;
-
-const resolutionLabel = (config: CameraConfig): string => {
-    const preset = PRESET_RESOLUTIONS.find(
-        p => p.width === config.resolution.width && p.height === config.resolution.height,
-    );
-    return preset?.label ?? `${config.resolution.width} × ${config.resolution.height}`;
-};
 
 export const CameraSettingsModal: React.FC<CameraSettingsModalProps> = ({camera, initialPos, onClose}) => {
     const {t} = useTranslation();
@@ -49,6 +37,17 @@ export const CameraSettingsModal: React.FC<CameraSettingsModalProps> = ({camera,
     const otherCamerasCount = allCameras.length - 1;
     const [pos, setPos] = useState(initialPos);
     const modalRef = useRef<HTMLDivElement>(null);
+    const [modes, setModes] = useState<CameraMode[]>([]);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        setModes([]);
+        fetch(`${serverUrls.getHttpUrl()}/freemocap/camera/${encodeURIComponent(camera.id)}/modes`, {signal: controller.signal})
+            .then(response => response.ok ? response.json() : null)
+            .then(data => { if (!controller.signal.aborted) setModes(validModes(data?.modes)); })
+            .catch(() => { if (!controller.signal.aborted) setModes([]); });
+        return () => controller.abort();
+    }, [camera.id]);
 
     useEffect(() => {
         const handleKey = (e: KeyboardEvent) => {
@@ -71,6 +70,12 @@ export const CameraSettingsModal: React.FC<CameraSettingsModalProps> = ({camera,
     };
 
     const config = camera.desiredConfig;
+    const resolutions = resolutionOptions(modes);
+    const currentSize = `${config.resolution.width}x${config.resolution.height}`;
+    const sizes = resolutions.some(r => `${r.width}x${r.height}` === currentSize) ? resolutions : [...resolutions, config.resolution];
+    const rates = frameRateOptions(modes, config.resolution);
+    const currentFps = config.framerate > 0 ? config.framerate : -1;
+    const fpsOptions = currentFps > 0 && !rates.includes(currentFps) ? [...rates, currentFps].sort((a, b) => a - b) : rates;
     const isManual = config.exposure_mode === 'MANUAL';
     const targetFps = config.framerate > 0 ? config.framerate : 30;
     const exposureLimit = -Math.ceil(Math.log2(targetFps));
@@ -120,14 +125,20 @@ export const CameraSettingsModal: React.FC<CameraSettingsModalProps> = ({camera,
 
                 {/* Resolution */}
                 <Row label="Resolution">
-                    <NameDropdownSelector
-                        options={PRESET_RESOLUTIONS.map(p => p.label)}
-                        initialValue={resolutionLabel(config)}
-                        onChange={label => {
-                            const preset = PRESET_RESOLUTIONS.find(p => p.label === label);
-                            if (preset) handleConfigChange({resolution: {width: preset.width, height: preset.height}});
-                        }}
-                    />
+                    <select className="input-field text md" value={currentSize} onChange={event => {
+                        const [width, height] = event.target.value.split('x').map(Number);
+                        handleConfigChange({resolution: {width, height}});
+                    }}>
+                        {sizes.map(size => <option key={`${size.width}x${size.height}`} value={`${size.width}x${size.height}`}>
+                            {size.width} × {size.height}
+                        </option>)}
+                    </select>
+                </Row>
+                <Row label="Frame rate">
+                    <select className="input-field text md" value={currentFps} onChange={event => handleConfigChange({framerate: Number(event.target.value)})}>
+                        <option value={-1}>Auto (30 FPS)</option>
+                        {fpsOptions.map(fps => <option key={fps} value={fps}>{Number(fps.toFixed(2))} FPS</option>)}
+                    </select>
                 </Row>
 
                 {/* Exposure mode */}

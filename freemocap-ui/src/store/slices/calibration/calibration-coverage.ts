@@ -63,19 +63,41 @@ export function captureFloorReference(state: Coverage, now: number): void {
     }
 }
 
-function findCompleteBoard(ids: string[], overlays: Record<string, Observation>, board: CharucoBoardConfig,
+function hullArea(points: {x: number; y: number}[]): number {
+    const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+    const cross = (a: typeof sorted[number], b: typeof sorted[number], c: typeof sorted[number]) =>
+        (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x);
+    const half = (items: typeof sorted) => {
+        const result: typeof sorted = [];
+        for (const p of items) {
+            while (result.length >= 2 && cross(result[result.length-2], result[result.length-1], p) <= 0) result.pop();
+            result.push(p);
+        }
+        return result;
+    };
+    const hull = [...half(sorted).slice(0, -1), ...half([...sorted].reverse()).slice(0, -1)];
+    return Math.abs(hull.reduce((area, p, i) => area + p.x*hull[(i+1)%hull.length].y - p.y*hull[(i+1)%hull.length].x, 0)) / 2;
+}
+function findFloorCandidate(ids: string[], overlays: Record<string, Observation>, board: CharucoBoardConfig,
                            frame: number, now: number): FloorCandidate | undefined {
     const expected = (board.squares_x - 1) * (board.squares_y - 1);
     if (expected < 4) return undefined;
+    const minimum = expected < 12 ? expected : Math.ceil(expected * 0.75);
     let best: FloorCandidate | undefined;
     for (const id of ids) {
         const observation = overlays[id];
-        if (observation?.metadata.n_charuco_detected !== expected) continue;
+        if (!observation || observation.metadata.n_charuco_detected < minimum) continue;
         const {image_width: width, image_height: height} = observation.metadata;
         if (!width || !height) continue;
         const corners = valid(observation.charuco_corners);
-        if (corners.length !== expected || !plane(corners) || corners.some(point =>
+        if (corners.length < minimum || corners.length !== observation.metadata.n_charuco_detected || !plane(corners) || corners.some(point =>
             point.id < 0 || point.id >= expected || point.x < 0 || point.y < 0 || point.x >= width || point.y >= height)) continue;
+        if (corners.length < expected) {
+            const columns = board.squares_x - 1, rows = board.squares_y - 1;
+            const boardArea = (columns - 1) * (rows - 1);
+            const coveredArea = hullArea(corners.map(p => ({x: p.id % columns, y: Math.floor(p.id / columns)})));
+            if (boardArea <= 0 || coveredArea < 0.6 * boardArea || hullArea(corners) < 2500) continue;
+        }
         const xs = corners.map(point => point.x), ys = corners.map(point => point.y);
         const imageArea = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
         if (!best || imageArea > best.imageArea) {
@@ -92,7 +114,7 @@ export function acceptCoverageFrame(state: Coverage, groupId: string, frame: num
     if (group.lastFrame !== null) state.skipped += frame - group.lastFrame - 1;
     group.lastFrame = frame; state.received++;
     const ids = group.cameraIds;
-    if (state.board) group.floorCandidate = findCompleteBoard(ids, overlays, state.board, frame, now);
+    if (state.board) group.floorCandidate = findFloorCandidate(ids, overlays, state.board, frame, now);
     for (let i=0; i<ids.length; i++) for (const rightId of ids.slice(i+1)) {
         const leftId = ids[i], leftObs = overlays[leftId], rightObs = overlays[rightId], pairKey = key(leftId, rightId);
         if (!leftObs || !rightObs) continue;

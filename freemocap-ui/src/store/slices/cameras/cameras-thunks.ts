@@ -1,7 +1,7 @@
 // cameras-thunks.ts
 import {createAction, createAsyncThunk} from '@reduxjs/toolkit';
 import {RootState} from '../../types';
-import {serverUrls} from '@/services';
+import {serverUrls} from '@/constants/server-urls';
 import {
     Camera,
     CameraConfig,
@@ -15,7 +15,6 @@ import {selectSelectedCameraConfigs} from './cameras-selectors';
 import {
     loadPersistedCameraSettings,
     PersistedCameraSettingsMap,
-    savePersistedCameraSettings,
 } from './camera-settings-storage';
 
 // Dispatched before a connect request that includes RECOMMEND mode cameras.
@@ -29,11 +28,9 @@ export const detectCameras = createAsyncThunk<
     { state: RootState }
 >(
     'cameras/detect',
-    async (request = { filterVirtual: true }) => {
+    async (request, {getState}) => {
         const params = new URLSearchParams();
-        if (request.filterVirtual !== undefined) {
-            params.set('filter_virtual', String(request.filterVirtual));
-        }
+        params.set('filter_virtual', String(request?.filterVirtual ?? getState().cameras.filterVirtualCameras));
         const query = params.toString();
         const url = query ? `${serverUrls.endpoints.detectCameras}?${query}` : serverUrls.endpoints.detectCameras;
 
@@ -55,21 +52,9 @@ export const detectCameras = createAsyncThunk<
             // Storage was corrupted and has been cleared — proceed with defaults
         }
 
-        const detectedIds = new Set(data.cameras.map(c => c.camera_id));
-
-        // Prune persisted entries for cameras that are no longer detected.
-
-        const prunedPersisted: PersistedCameraSettingsMap = {};
-        for (const [id, settings] of Object.entries(persisted)) {
-            if (detectedIds.has(id)) {
-                prunedPersisted[id] = settings;
-            }
-        }
-        savePersistedCameraSettings(prunedPersisted);
-
         return data.cameras.map((serverCamera): Camera => {
             const cameraId = serverCamera.camera_id;
-            const saved = prunedPersisted[cameraId];
+            const saved = persisted[cameraId];
 
             const defaultConfig = createDefaultCameraConfig(
                 cameraId,
@@ -85,8 +70,10 @@ export const detectCameras = createAsyncThunk<
                 ? { ...defaultConfig, ...saved.desiredConfig }
                 : { ...defaultConfig };
 
-            const selected: boolean = saved?.selected ?? true;
-            const realtimeEnabled: boolean = saved?.realtimeEnabled ?? true;
+            const virtual = !serverCamera.path && /virtual/i.test(serverCamera.name);
+            const selected = saved?.selected ?? !virtual;
+            const realtimeEnabled = saved?.realtimeEnabled ?? !virtual;
+            desiredConfig.use_this_camera = selected;
 
             return {
                 id: cameraId,
@@ -135,10 +122,8 @@ export const camerasConnectOrUpdate = createAsyncThunk<
         }
 
         // RECOMMEND triggers a slow backend algorithm; give it enough time.
-        // Opening camera devices for the first time can also be much slower
-        // than re-applying config to cameras that are already running.
-        const anyConnected = state.cameras.cameras.some(c => c.connectionStatus === 'connected');
-        const timeoutMs = hasRecommend ? 60_000 : anyConnected ? 3_000 : 15_000;
+        // A capture mode change can restart an already running camera group.
+        const timeoutMs = hasRecommend ? 60_000 : 30_000;
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), timeoutMs);
         let response: Response;

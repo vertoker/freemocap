@@ -21,12 +21,12 @@ export function CalibrationCoverage() {
     const floorCandidate = selectFloorCandidate(coverage, now);
     const captureMissed = coverage.floorCaptureMissed && !floorCandidate;
 
-    let floor = 'Lay the board flat where one camera can see all corners.';
+    let floor = 'Lay the board flat where one camera has a clear, large view.';
     if (captureMissed) {
-        floor = floorReference ? 'No full board in view. Previous reference kept.' : 'No camera sees all board corners. Show the full board and try again.';
+        floor = floorReference ? 'No usable board view. Previous reference kept.' : 'No camera sees enough well-spread corners. Move the board closer and try again.';
     }
     else if (floorReference) floor = `Camera ${floorReference.camera_name} captured the board. You can lift it.`;
-    else if (floorCandidate) floor = `Camera ${floorCandidate.camera_name} sees the full board.`;
+    else if (floorCandidate) floor = `Camera ${floorCandidate.camera_name} sees enough board corners.`;
     else if (coverage.floorEnabled && coverage.floorReady) floor = 'Initial board pose captured. You can lift the board.';
     else if (coverage.floorEnabled && track) {
         const seconds = Math.min(4, (track.lastSeen - track.start) / 1000).toFixed(1);

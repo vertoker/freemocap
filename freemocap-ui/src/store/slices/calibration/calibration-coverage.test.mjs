@@ -57,3 +57,12 @@ captureFloorReference(manual, 13100);
 assert.equal(manual.floorReference.camera_name, 'b');
 assert.equal(manual.floorCaptureMissed, false);
 console.log('Calibration coverage tests passed');
+
+const partialState = createCoverage(2, false, {g: ['a']}, 0, {squares_x: 7, squares_y: 5, square_length_mm: 55});
+const partialPoints = Array.from({length: 24}, (_, id) => ({id, x: 100 + (id % 6) * 30, y: 100 + Math.floor(id / 6) * 30})).filter(p => ![1, 4, 7, 10, 13, 16].includes(p.id));
+acceptCoverageFrame(partialState, 'g', 1, {a: {metadata: {n_charuco_detected: 18, image_width: 640, image_height: 480}, charuco_corners: partialPoints}}, 10);
+assert.equal(selectFloorCandidate(partialState, 10)?.corners.length, 18);
+
+const smallPoints = partialPoints.map(p => ({...p, x: p.x / 10, y: p.y / 10}));
+acceptCoverageFrame(partialState, 'g', 2, {a: {metadata: {n_charuco_detected: 18, image_width: 640, image_height: 480}, charuco_corners: smallPoints}}, 20);
+assert.equal(selectFloorCandidate(partialState, 20), undefined);

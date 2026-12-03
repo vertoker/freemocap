@@ -4,6 +4,7 @@ from freemocap.api.http.playback.playback_router import playback_router
 from freemocap.api.http.app.health import health_router
 from freemocap.api.http.app.shutdown import shutdown_router
 from freemocap.api.http.blender.blender_router import blender_router
+from freemocap.api.http.cameras.camera_modes_router import camera_modes_router
 from freemocap.api.http.calibration.calibration_router import calibration_router
 from freemocap.api.http.ffmpeg.ffmpeg_router import ffmpeg_router
 from freemocap.api.http.mocap.mocap_router import mocap_router
@@ -20,6 +21,7 @@ SKELLYCAM_ROUTERS = [
 ]
 
 FREEMOCAP_ROUTERS = [realtime_router,
+                     camera_modes_router,
                      calibration_router,
                      mocap_router,
                      posthoc_router,
