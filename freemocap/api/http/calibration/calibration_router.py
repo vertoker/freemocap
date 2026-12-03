@@ -11,11 +11,13 @@ from skellycam.core.recorders.videos.recording_info import RecordingInfo
 
 from freemocap.app.freemocap_application import get_freemocap_app
 from freemocap.core.tasks.calibration.calibration_task_config import PosthocCalibrationPipelineConfig
+from freemocap.core.tasks.calibration.shared.charuco_floor_reference import FloorReference, FLOOR_REFERENCE_FILENAME
 from freemocap.pubsub.pubsub_topics import (
     CalibrationRecordingStateMessage,
     CalibrationRecordingStateTopic,
 )
 from freemocap.system.default_paths import FREEMOCAP_TEST_DATA_PATH
+from freemocap.utilities.toml_mixin import numpy_to_python
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +76,7 @@ class CalibrateRecordingRequest(BaseModel):
 
 class StopCalibrationRecordingRequest(BaseModel):
     calibration_config: PosthocCalibrationPipelineConfig = Field(alias="calibrationTaskConfig")
+    floor_reference: FloorReference | None = Field(default=None, alias="floorReference")
 
 
 class StartCalibrationRecordingResponse(BaseModel):
@@ -175,11 +178,11 @@ async def start_calibration_recording(
                 # a failure here must NOT abort the calibration recording, since
                 # posthoc calibration re-detects any frame the cache lacks.
                 try:
-                    pipeline.enter_calibration_charuco_only_mode()
+                    pipeline.enter_calibration_charuco_only_mode(board=request.calibration_config.charuco_board)
                 except Exception:
                     logger.exception(
                         f"Failed to enter Charuco-only mode for pipeline "
-                        f"[{pipeline.id}] — continuing with skeleton inference on"
+                        f"[{pipeline.id}] — continuing with its existing tracker settings"
                     )
 
         return StartCalibrationRecordingResponse(success=True, message="Recording started")
@@ -229,6 +232,10 @@ async def stop_calibration_recording(
 
         app.realtime_pipeline_manager.stop_calibration_previews()
         logger.info(f"Recording stopped - saved to: {recording_info.full_recording_path}")
+        if request.floor_reference is not None:
+            reference_path = Path(recording_info.full_recording_path) / FLOOR_REFERENCE_FILENAME
+            reference = request.floor_reference.model_dump(round_trip=True)
+            reference_path.write_text(json.dumps(numpy_to_python(reference), indent=2), encoding='utf-8')
         pipeline = await app.create_posthoc_calibration_pipeline(
             recording_info=recording_info,
             calibration_config=request.calibration_config,

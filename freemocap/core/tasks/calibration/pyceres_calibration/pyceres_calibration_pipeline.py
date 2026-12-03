@@ -35,6 +35,7 @@ def run_pyceres_calibration(
     camera_ids: list[str],
     config: PyceresCalibrationSolverConfig,
     use_groundplane: bool = False,
+    recording_fps: float | None = None,
 ) -> tuple[CalibrationResult, GroundPlaneResult | None]:
     """Run the complete camera calibration pipeline.
 
@@ -175,6 +176,7 @@ def run_pyceres_calibration(
                 cameras=final_cameras,
                 board=board,
                 all_observations=all_observations,
+                recording_fps=recording_fps,
             )
         except RuntimeError as e:
             logger.warning(f"Ground plane alignment failed: {e}")

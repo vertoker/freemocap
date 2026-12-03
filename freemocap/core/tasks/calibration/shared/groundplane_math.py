@@ -10,6 +10,8 @@ Used by both the anipose and pyceres calibration paths.
 import numpy as np
 from numpy.typing import NDArray
 
+INITIAL_GROUNDPLANE_SECONDS = 10
+
 
 class CharucoVisibilityError(RuntimeError):
     """Raised when too few charuco corners are observed in the stable window to estimate the board."""
@@ -236,6 +238,7 @@ def estimate_board_groundplane(
     *,
     board_points: NDArray[np.float64],
     camera_centers: NDArray[np.float64],
+    recording_fps: float | None = None,
     velocity_threshold: float = 2.0,
     min_visible_corners_per_frame: int = 3,
     min_run_frames: int = 10,
@@ -250,6 +253,7 @@ def estimate_board_groundplane(
         charuco_3d: (n_frames, n_corners, 3) triangulated corners, NaN where unseen.
         board_points: (n_corners, 3) known board-frame corner coordinates.
         camera_centers: (n_cameras, 3) camera centers in world coordinates.
+        recording_fps: When provided, only the start of the video can define the floor.
 
     Returns:
         (rotation_matrix, origin): board-to-world rotation (columns = x/y/z axes)
@@ -260,12 +264,22 @@ def estimate_board_groundplane(
     """
     board_points = np.asarray(board_points, dtype=np.float64)
 
-    window = find_stable_window(
-        charuco_3d,
-        velocity_threshold=velocity_threshold,
-        min_visible_corners_per_frame=min_visible_corners_per_frame,
-        min_run_frames=min_run_frames,
-    )
+    if recording_fps is not None:
+        fps = recording_fps if np.isfinite(recording_fps) and recording_fps > 0 else 30.0
+        charuco_3d = charuco_3d[:round(fps * INITIAL_GROUNDPLANE_SECONDS)]
+    try:
+        window = find_stable_window(
+            charuco_3d,
+            velocity_threshold=velocity_threshold,
+            min_visible_corners_per_frame=min_visible_corners_per_frame,
+            min_run_frames=min_run_frames,
+        )
+    except CharucoStabilityError as error:
+        if recording_fps is None:
+            raise
+        raise CharucoStabilityError(
+            f"No stable board in the first {INITIAL_GROUNDPLANE_SECONDS} seconds: {error}"
+        ) from error
     valid_ids, median_points = aggregate_median_corners(
         charuco_3d, window, min_observations_per_corner=min_observations_per_corner
     )

@@ -26,7 +26,7 @@ class GroundPlaneResult:
 
     origin: NDArray[np.float64]  # (3,) world origin position
     rotation_matrix: NDArray[np.float64]  # (3,3) [x_hat | y_hat | z_hat]
-    method: str  # "charuco" or "feet"
+    method: str  # "charuco", "charuco_clicked", or "feet"
 
     def to_dict(self) -> dict:
         return {
@@ -73,17 +73,12 @@ def apply_groundplane_to_cameras(
             dtype=np.float64,
         )
 
-        result.append(
-            CameraModel(
-                id=cam.id,
-                image_size=cam.image_size,
-                intrinsics=cam.intrinsics,
-                extrinsics=CameraExtrinsics(
-                    quaternion_wxyz=quat_wxyz,
-                    translation=t_new,
-                ),
-            )
-        )
+        extrinsics = CameraExtrinsics(quaternion_wxyz=quat_wxyz, translation=t_new)
+        result.append(cam.model_copy(update={
+            "extrinsics": extrinsics,
+            "world_position": extrinsics.world_position,
+            "world_orientation": extrinsics.world_orientation,
+        }))
 
     logger.info(
         f"Ground plane alignment complete (method: {ground_plane.method})"

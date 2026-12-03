@@ -23,7 +23,7 @@ export type {
     LoadedCalibration,
 } from './calibration-types';
 import type { CalibrationConfig, LoadedCalibration } from './calibration-types';
-import {createCoverage, addCoverageGroups, acceptCoverageFrame, type Coverage, type Observation} from './calibration-coverage';
+import {createCoverage, addCoverageGroups, acceptCoverageFrame, selectFloorCandidate, type Coverage, type Observation} from './calibration-coverage';
 import {serverStateReceived, serverDisconnected} from '@/store/slices/connection/connection-slice';
 
 export interface CalibrationDirectoryInfo {
@@ -84,6 +84,18 @@ export const calibrationSlice = createSlice({
         coverageFrameReceived: (state, action: PayloadAction<{groupId: string; frame: number; overlays: Record<string, Observation> | null; now: number}>) => {
             if (state.isRecording && state.coverage) acceptCoverageFrame(state.coverage, action.payload.groupId, action.payload.frame, action.payload.overlays, action.payload.now);
         },
+        floorReferenceSelected: (state, action: PayloadAction<number>) => {
+            if (state.isRecording && !state.isLoading && state.coverage && !state.coverage.floorReference) {
+                const candidate = selectFloorCandidate(state.coverage, action.payload);
+                if (candidate) {
+                    state.coverage.floorReference = {
+                        ...candidate,
+                        image_size: [...candidate.image_size],
+                        corners: candidate.corners.map(point => ({...point})),
+                    };
+                }
+            }
+        },
         calibrationConfigUpdated: (state, action: PayloadAction<Partial<CalibrationConfig>>) => {
             state.config = { ...state.config, ...action.payload };
         },
@@ -124,7 +136,9 @@ export const calibrationSlice = createSlice({
                 state.isLoading = false;
                 state.isRecording = true;
                 state.recordingProgress = 0;
-                state.coverage = createCoverage(action.payload.coverageConfig.minSharedViewsPerCamera, action.payload.coverageConfig.useGroundplane, state.coverageGroups);
+                const {coverageConfig, startedAt} = action.payload;
+                state.coverage = createCoverage(coverageConfig.minSharedViewsPerCamera, coverageConfig.useGroundplane,
+                    state.coverageGroups, startedAt, coverageConfig.charucoBoard);
             })
             .addCase(startCalibrationRecording.rejected, (state, action) => {
                 state.isLoading = false;
@@ -246,6 +260,7 @@ export const selectCanCalibrate = createSelector(
 
 export const {
     coverageFrameReceived,
+    floorReferenceSelected,
     calibrationConfigUpdated,
     calibrationProgressUpdated,
     calibrationErrorCleared,

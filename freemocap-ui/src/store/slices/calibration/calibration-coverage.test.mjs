@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { createCoverage, acceptCoverageFrame, coverageRows, coverageComponents } from './calibration-coverage.ts';
+import { createCoverage, acceptCoverageFrame, coverageRows, coverageComponents, selectFloorCandidate } from './calibration-coverage.ts';
 
 const points = Array.from({length: 6}, (_, id) => ({id, x: (id % 3) * 20, y: Math.floor(id / 3) * 20}));
 const obs = (count = 6, dx = 0) => ({metadata: {n_charuco_detected: count}, charuco_corners: points.slice(0, count).map(p => ({...p, x: p.x + dx}))});
@@ -31,4 +31,15 @@ const line = obs(); line.charuco_corners = points.map(p => ({...p, y: 0}));
 const collinear = createCoverage(2, true, {g: ['a', 'b']});
 for (let n = 0; n <= 20; n++) acceptCoverageFrame(collinear, 'g', n, {a: line, b: line}, n * 200);
 assert.equal(collinear.floorReady, false);
+const lateFloor = createCoverage(2, true, {g: ['a', 'b']}, 0);
+for (let n = 0; n <= 20; n++) acceptCoverageFrame(lateFloor, 'g', n, {a: obs(), b: obs()}, 11000 + n * 200);
+assert.equal(lateFloor.floorReady, false);
+assert.equal(coverageRows(lateFloor, 15000)[0].count, 21);
+const manual = createCoverage(2, false, {g: ['a', 'b']}, 0, {squares_x: 4, squares_y: 3, square_length_mm: 55});
+const full = {...obs(), metadata: {...obs().metadata, image_width: 640, image_height: 480}};
+acceptCoverageFrame(manual, 'g', 1, {a: full, b: obs(5)}, 12000);
+assert.equal(selectFloorCandidate(manual, 12100)?.camera_name, 'a');
+assert.equal(selectFloorCandidate(manual, 12500), undefined);
+acceptCoverageFrame(manual, 'g', 2, {a: {...full, charuco_corners: points.slice(1)}, b: obs(5)}, 12200);
+assert.equal(selectFloorCandidate(manual, 12200), undefined);
 console.log('Calibration coverage tests passed');

@@ -105,6 +105,7 @@ def run_anipose_calibration(
             observation_buffers=observation_buffers,
             cameras=cameras,
             board=board,
+            recording_fps=next(iter(video_metadata.values())).fps,
             recording_folder_path=Path(recording_info.full_recording_path),
         )
         if groundplane_success.success:

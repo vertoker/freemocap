@@ -86,7 +86,7 @@ export const loadCalibrationToml = createAsyncThunk<
 );
 
 export const startCalibrationRecording = createAsyncThunk<
-    { success: boolean; message?: string; calibrationRecordingPath?: string; coverageConfig: CalibrationConfig },
+    { success: boolean; message?: string; calibrationRecordingPath?: string; coverageConfig: CalibrationConfig; startedAt: number },
     void,
     { state: RootState; rejectValue: string }
 >(
@@ -129,7 +129,7 @@ export const startCalibrationRecording = createAsyncThunk<
 
             const result = await response.json();
             console.log('✅ Started calibration recording:', result);
-            return {...result, coverageConfig: calibrationTaskConfig};
+            return {...result, coverageConfig: calibrationTaskConfig, startedAt: performance.now()};
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             console.error('❌ Failed to start calibration recording:', errorMessage);
@@ -147,7 +147,16 @@ export const stopCalibrationRecording = createAsyncThunk<
     async (_, { getState, rejectWithValue, dispatch }) => {
         try {
             const state = getState();
-            const calibrationTaskConfig = state.calibration.config;
+            const {coverage, config} = state.calibration;
+            const calibrationTaskConfig = {...config, charucoBoard: coverage?.board ?? config.charucoBoard};
+            const selection = coverage?.floorReference;
+            const floorReference = selection && {
+                camera_name: selection.camera_name,
+                frame_index: selection.frame_index,
+                image_size: selection.image_size,
+                board: calibrationTaskConfig.charucoBoard,
+                corners: selection.corners.map(({id, x, y}) => ({corner_id: id, pixel_xy: [x, y]})),
+            };
 
 
             console.log(`🎬 Stoping calibration recording and starting calibration with: ${JSON.stringify(calibrationTaskConfig, null, 2)}`);
@@ -156,7 +165,7 @@ export const stopCalibrationRecording = createAsyncThunk<
             const response = await fetch(serverUrls.endpoints.calibrationStopRecording, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({calibrationTaskConfig}),
+                body: JSON.stringify({calibrationTaskConfig, floorReference}),
             });
 
             if (!response.ok) {

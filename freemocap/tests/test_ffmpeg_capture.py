@@ -1,14 +1,74 @@
 import copy
 import hashlib
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
+
+import numpy as np
 
 from freemocap.core.camera.ffmpeg_capture import build_command, match_dshow_path, max_manual_exposure, resolve_device_path
 from freemocap.core.camera.ffmpeg_worker import apply_configuration
 
 
 class CaptureTests(unittest.TestCase):
+    def test_ffmpeg_retrieval_keeps_pixels_and_frame_metadata(self):
+        from skellycam.core.types.numpy_record_dtypes import FRAME_METADATA_DTYPE
+        from freemocap.core.camera.ffmpeg_worker import get_frame
+
+        frame = np.recarray(1, dtype=[('image', np.uint8, (64, 320, 3)),
+                                     ('frame_metadata', FRAME_METADATA_DTYPE)])
+        frame.frame_metadata.frame_number[0] = 8
+        cap = Mock()
+        cap.retrieve.side_effect = lambda image: (True, image.fill(127))
+
+        success, result = get_frame(cap, frame)
+
+        self.assertTrue(success)
+        self.assertIs(result, frame)
+        self.assertTrue(np.all(frame.image == 127))
+        self.assertEqual(frame.frame_metadata.frame_number[0], 9)
+        timestamps = frame.frame_metadata.timestamps
+        self.assertGreater(timestamps.post_frame_retrieve_ns[0], timestamps.pre_frame_grab_ns[0])
+
+    def test_nvenc_writer_produces_playable_h264(self):
+        import av
+        from freemocap.core.camera.ffmpeg_video_writer import NvencVideoWriter
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'capture.mp4'
+            try:
+                writer = NvencVideoWriter(str(path), 30, 320, 240)
+            except (av.error.FFmpegError, OSError, ValueError) as error:
+                self.skipTest(f'NVENC unavailable: {error}')
+            for value in (32, 96, 160, 224):
+                writer.write(np.full((240, 320, 3), value, dtype=np.uint8))
+            writer.release()
+            with av.open(path) as container:
+                self.assertEqual(container.streams.video[0].codec_context.name, 'h264')
+                averages = [frame.to_ndarray(format='bgr24').mean()
+                            for frame in container.decode(video=0)]
+            np.testing.assert_allclose(averages, [32, 96, 160, 224], atol=5)
+
+    def test_ffmpeg_recorder_uses_capture_rate_for_synchronized_video(self):
+        import av
+        from skellycam.core.camera.config.camera_config import CameraConfig
+        from skellycam.core.recorders.videos.recording_info import RecordingInfo
+        from freemocap.core.camera.ffmpeg_video_writer import FFmpegVideoRecorder
+
+        with tempfile.TemporaryDirectory() as folder:
+            recorder = FFmpegVideoRecorder.create(
+                recording_info=RecordingInfo(recording_directory=folder, recording_name='test'),
+                config=CameraConfig(framerate=0, writer_fourcc='X264'),
+                framerate=34.8,
+            )
+            width, height = recorder.video_image_shape
+            recorder.video_writer.write(np.zeros((height, width, 3), dtype=np.uint8))
+            recorder.close()
+            with av.open(recorder.video_file_path) as container:
+                self.assertEqual(container.streams.video[0].average_rate, 30)
+
     def test_exposure_limit_follows_requested_frame_period(self):
         for fps, limit in ((0, -5), (-1, -5), (15, -4), (30, -5), (60, -6)):
             with self.subTest(fps=fps):

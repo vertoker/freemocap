@@ -66,6 +66,7 @@ def set_charuco_board_as_groundplane(
     observation_buffers: dict[CameraIdString, ObservationBuffer],
     cameras: list[CameraModel],
     board: CharucoBoardDefinition,
+    recording_fps: float | None = None,
     recording_folder_path: "Path | None" = None,
 ) -> tuple[list[CameraModel], GroundPlaneSuccess, GroundPlaneResult | None]:
     """Set the charuco board plane as the world groundplane."""
@@ -110,6 +111,7 @@ def set_charuco_board_as_groundplane(
             charuco3d_fr_id_xyz,
             board_points=board.corner_positions_board_frame,
             camera_centers=camera_centers,
+            recording_fps=recording_fps,
         )
     except (CharucoStabilityError, CharucoVisibilityError, CharucoGeometryError) as e:
         logger.warning(

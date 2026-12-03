@@ -22,6 +22,7 @@ from skellycam.core.camera_group.camera_group import CameraGroup
 from skellycam.core.ipc.process_management.managed_worker import WorkerMode
 from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry
 from skellycam.core.types.type_overloads import CameraIdString, CameraGroupIdString
+from skellytracker.core.detectors.keypoint_detectors.charuco import CharucoBoardDefinition
 
 from freemocap.core.pipeline.abcs.pipeline_ipc import PipelineIPC
 from freemocap.core.pipeline.realtime.camera_node import CameraNode
@@ -365,28 +366,22 @@ class RealtimePipeline:
             )
             self.skeleton_inference_node.start()
 
-    def enter_calibration_charuco_only_mode(self) -> None:
-        """Pause skeleton inference for the duration of a calibration recording.
-
-        Skeleton inference is the realtime throughput bottleneck; with it off the
-        pipeline keeps up with (ideally) every recorded frame, so the
-        CharucoRecorderNode can cache far more observations for posthoc calibration
-        to reuse. Restored by ``exit_calibration_charuco_only_mode``. No-op if
-        skeleton tracking is already off. Best-effort: posthoc re-detects any frame
-        the cache lacks, so coverage only affects speed, never correctness.
-        """
+    def enter_calibration_charuco_only_mode(self, board: CharucoBoardDefinition) -> None:
+        """Use the recording's board and pause skeleton inference until it finishes."""
         if self._pre_calibration_config is not None:
-            return  # already in Charuco-only mode
-        if not self.config.camera_node_config.skeleton_tracking_enabled:
-            return  # nothing to pause
+            return
+        camera_config = self.config.camera_node_config
+        if (camera_config.charuco_tracking_enabled and not camera_config.skeleton_tracking_enabled
+                and camera_config.charuco_board == board):
+            return
 
+        charuco_only_camera_config = type(camera_config).model_validate({
+            **camera_config.model_dump(round_trip=True, exclude={"charuco_tracker_config"}),
+            "charuco_board": board,
+            "charuco_tracking_enabled": True,
+            "skeleton_tracking_enabled": False,
+        })
         self._pre_calibration_config = self.config
-        # model_copy(update=...) builds new instances rather than mutating, so this
-        # is safe regardless of whether the config models are frozen, and leaves the
-        # stashed pre-calibration config untouched for restore.
-        charuco_only_camera_config = self.config.camera_node_config.model_copy(
-            update={"skeleton_tracking_enabled": False},
-        )
         charuco_only_config = self.config.model_copy(
             update={"camera_node_config": charuco_only_camera_config},
         )

@@ -17,6 +17,7 @@ import logging
 from pathlib import Path
 
 import numpy as np
+from cv2 import error as OpenCVError
 from skellycam.core.recorders.videos.recording_info import RecordingInfo
 from skellycam.core.types.type_overloads import CameraIdString
 from skellytracker.core.data_primitives.observation import Observation
@@ -33,26 +34,15 @@ from freemocap.core.tasks.calibration.charuco_board.charuco_corners import Corne
 from freemocap.core.tasks.calibration.shared.calibration_paths import get_last_successful_calibration_toml_path
 from freemocap.core.tasks.calibration.shared.calibration_save import save_calibration_copies
 from freemocap.core.tasks.calibration.shared.compare_calibrations import compute_calibration_health
-from freemocap.core.tasks.calibration.shared.groundplane_alignment import GroundPlaneResult
+from freemocap.core.tasks.calibration.shared.charuco_floor_reference import (
+    FLOOR_REFERENCE_FILENAME, FloorReference, estimate_floor_from_reference,
+)
+from freemocap.core.tasks.calibration.shared.groundplane_alignment import GroundPlaneResult, apply_groundplane_to_cameras
 from freemocap.core.tasks.mocap.mocap_helpers.charuco_model_from_observations import charuco_model_from_observations
 from freemocap.core.tracking.observation_buffer import ObservationBuffer
 from freemocap.utilities.toml_mixin import numpy_to_python
 
 logger = logging.getLogger(__name__)
-
-
-# =============================================================================
-# SHARED: BOARD DEFINITION FACTORY
-# =============================================================================
-
-
-def _create_board(task_config: PosthocCalibrationPipelineConfig) -> CharucoBoardDefinition:
-    """Create the shared charuco board definition from pipeline config."""
-    return CharucoBoardDefinition(
-        squares_x=task_config.charuco_board.squares_x,
-        squares_y=task_config.charuco_board.squares_y,
-        square_length_mm=task_config.charuco_board.square_length_mm,
-    )
 
 
 # =============================================================================
@@ -201,6 +191,7 @@ def _run_pyceres_path(
         camera_ids=camera_ids,
         config=task_config.pyceres_solver_config,
         use_groundplane=task_config.use_groundplane,
+        recording_fps=next(iter(video_metadata.values())).fps,
     )
 
     logger.info(
@@ -278,7 +269,7 @@ def run_posthoc_calibration_task(
     logger.debug(f"Received (video id: charuco observation count): {views_per_camera}")
 
     # ---- Create shared board definition ----
-    board = _create_board(task_config=task_config)
+    board = task_config.charuco_board
 
     # ---- Convert to shared observation format (used by pyceres and health check) ----
     all_observations = _convert_all_observations(
@@ -297,6 +288,15 @@ def run_posthoc_calibration_task(
     _reporter.report(stage=CalibrationStage.RUNNING_SOLVER, detail=f"Running {task_config.solver_method.value} solver")
 
     logger.info(f"Using calibration solver: {task_config.solver_method.value}")
+
+    reference_path = Path(recording_info.full_recording_path) / FLOOR_REFERENCE_FILENAME
+    floor_reference = None
+    if reference_path.is_file():
+        try:
+            floor_reference = FloorReference.model_validate_json(reference_path.read_text(encoding='utf-8'))
+            task_config = task_config.model_copy(update={'use_groundplane': False})
+        except (OSError, ValueError) as error:
+            logger.warning('Could not load the selected floor reference: %s', error)
 
     ground_plane: GroundPlaneResult | None = None
     match task_config.solver_method:
@@ -317,6 +317,18 @@ def run_posthoc_calibration_task(
             )
         case _:
             raise ValueError(f"Unknown solver method: {task_config.solver_method}")
+
+    if floor_reference is not None:
+        try:
+            selected_ground = estimate_floor_from_reference(cameras=result.cameras, board=board, reference=floor_reference)
+            result = result.model_copy(update={
+                'cameras': apply_groundplane_to_cameras(result.cameras, selected_ground), 'groundplane_aligned': True,
+            })
+            ground_plane = selected_ground
+            logger.info('Using the floor reference from camera %s, frame %d',
+                        floor_reference.camera_name, floor_reference.frame_index)
+        except (ValueError, OpenCVError) as error:
+            logger.warning('Could not align to the selected floor reference: %s', error)
 
     _reporter.report(stage=CalibrationStage.SAVING_CALIBRATION, detail="Saving calibration result")
 

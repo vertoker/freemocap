@@ -197,3 +197,24 @@ def test_estimate_board_groundplane_end_to_end_recovers_pose():
     assert np.allclose(rotation, rotation_true, atol=0.03)
     assert np.allclose(origin, origin_true, atol=2.0)
     assert np.dot(rotation[:, 2], camera_centers.mean(axis=0) - origin) > 0
+
+
+def test_initial_groundplane_ignores_a_longer_hold_later_in_recording():
+    board = CharucoBoardDefinition.create_test_data_7x5().corner_positions_board_frame
+    floor = np.repeat(board[None], 30, axis=0)
+    unseen = np.full((270, *board.shape), np.nan)
+    upright = np.repeat((board @ Rotation.from_euler('x', 90, degrees=True).as_matrix().T)[None], 60, axis=0)
+    cameras = np.array([[0.0, 0.0, 1500.0]])
+
+    rotation, origin = estimate_board_groundplane(
+        np.concatenate([floor, unseen, upright]), board_points=board, camera_centers=cameras, recording_fps=30.0,
+    )
+
+    np.testing.assert_allclose(rotation, np.eye(3), atol=1e-8)
+    np.testing.assert_allclose(origin, np.zeros(3), atol=1e-8)
+
+    with pytest.raises(CharucoStabilityError, match='first 10 seconds'):
+        estimate_board_groundplane(
+            np.concatenate([unseen, np.full_like(floor, np.nan), upright]),
+            board_points=board, camera_centers=cameras, recording_fps=30.0,
+        )

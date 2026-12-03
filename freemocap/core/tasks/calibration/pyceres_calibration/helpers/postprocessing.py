@@ -167,6 +167,7 @@ def estimate_charuco_groundplane(
     cameras: list[CameraModel],
     board: CharucoBoardDefinition,
     all_observations: list[CharucoCornersObservation],
+    recording_fps: float | None = None,
 ) -> GroundPlaneResult:
     """Estimate the ground plane from charuco board observations.
 
@@ -200,6 +201,7 @@ def estimate_charuco_groundplane(
         charuco_3d,
         board_points=board.corner_positions_board_frame,
         camera_centers=camera_centers,
+        recording_fps=recording_fps,
     )
 
     return GroundPlaneResult(
@@ -214,6 +216,7 @@ def align_to_charuco_groundplane(
     cameras: list[CameraModel],
     board: CharucoBoardDefinition,
     all_observations: list[CharucoCornersObservation],
+    recording_fps: float | None = None,
 ) -> tuple[list[CameraModel], GroundPlaneResult]:
     """Transform the world frame so the charuco board defines the ground plane.
 
@@ -232,5 +235,6 @@ def align_to_charuco_groundplane(
         cameras=cameras,
         board=board,
         all_observations=all_observations,
+        recording_fps=recording_fps,
     )
     return apply_groundplane_to_cameras(cameras, ground_plane), ground_plane
