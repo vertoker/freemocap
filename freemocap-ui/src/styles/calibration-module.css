@@ -55,3 +55,13 @@
 .calibration-header-shimmer {
   animation: shimmer-text 9s ease-in-out infinite;
 }
+
+.calibration-coverage { border: 1px solid var(--color-bg-primary); border-radius: 6px; padding: 8px; font-size: 13px; width: 100%; box-sizing: border-box; }
+.calibration-coverage p { margin: 4px 0; }
+.calibration-coverage .coverage-ready { color: var(--color-success); }
+.calibration-coverage-list { max-height: 165px; overflow-y: auto; }
+.calibration-coverage table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.calibration-coverage th, .calibration-coverage td { text-align: left; padding: 3px 4px; white-space: nowrap; }
+.calibration-coverage th { border-bottom: 1px solid var(--color-bg-primary); font-weight: normal; }
+.calibration-coverage td:last-child, .calibration-coverage th:last-child { text-align: right; }
+.calibration-coverage small { display: block; margin-top: 5px; }

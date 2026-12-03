@@ -34,6 +34,7 @@ import {pipelineProgressUpdated, PipelinePhase, PipelineType} from "@/store/slic
 import {serverStateReceived, wsConnectionChanged, serverDisconnected} from "@/store/slices/connection/connection-slice";
 import type {AppStateMessage} from "@/store/slices/connection/connection-types";
 import {loadCalibrationForRecording} from "@/store/slices/calibration";
+import {coverageFrameReceived} from "@/store/slices/calibration/calibration-slice";
 
 // Type guard for the server's authoritative APP_STATE snapshot
 function isAppState(data: any): data is AppStateMessage {
@@ -393,6 +394,9 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
                         framerateStoreRef.current.updateBackend(jsonData.backend_framerate);
                     }
                     else if (isFrontendPayload(jsonData)) {
+                        if (store.getState().calibration.isRecording) {
+                            store.dispatch(coverageFrameReceived({groupId: jsonData.camera_group_id, frame: jsonData.frame_number, overlays: jsonData.charuco_overlays ?? null, now: performance.now()}));
+                        }
                         pendingJsonPayloadRef.current = jsonData;
                     } else if (isPosthocProgress(jsonData)) {
                         const PIPELINE_TYPE_MAP: Record<string, PipelineType> = {

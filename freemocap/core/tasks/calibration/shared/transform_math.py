@@ -254,11 +254,10 @@ def build_maximum_spanning_tree(
 
     for _ in range(n_nodes - 1):
         if len(edges) == 0:
-            comp_map = {node_ids[k]: v for k, v in components.items()}
             raise ValueError(
                 f"Cannot build connected calibration graph. "
                 f"Some cameras have no shared board observations. "
-                f"Component map: {comp_map}"
+                f"Component map: {components}"
             )
 
         (a, b), weight = max(edges, key=lambda x: x[1])

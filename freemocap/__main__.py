@@ -21,6 +21,11 @@ async def main(force_preferred_port:bool=True) -> None:
     # Windows uses the `spawn` start method, which re-executes this file
     # in every child process — but only `main()` needs these imports,
     # and children never call `main()`.
+    from freemocap.core.ffmpeg.check_ffmpeg import configure_bundled_ffmpeg
+    from freemocap.core.camera.ffmpeg_worker import install_windows_camera_backend
+    configure_bundled_ffmpeg()
+    install_windows_camera_backend()
+
     import uvicorn
     from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry
     from skellycam.core.ipc.process_management.managed_worker import WorkerMode

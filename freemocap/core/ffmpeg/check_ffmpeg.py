@@ -1,6 +1,10 @@
 import logging
+import os
 import shutil
+import sys
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
 
 logger = logging.getLogger(__name__)
 
@@ -13,15 +17,40 @@ class FfmpegAvailability:
     message: str
 
 
+def bundled_ffmpeg_dir() -> Path | None:
+    bundle_root = getattr(sys, "_MEIPASS", None)
+    if sys.platform == "win32" and bundle_root:
+        directory = Path(bundle_root) / "ffmpeg"
+        if directory.is_dir():
+            return directory
+    return None
+
+
+def configure_bundled_ffmpeg() -> None:
+    directory = bundled_ffmpeg_dir()
+    if directory is not None:
+        path = os.environ.get("PATH")
+        os.environ["PATH"] = str(directory) + (os.pathsep + path if path else "")
+
+
+def find_ffmpeg_tool(name: Literal["ffmpeg", "ffprobe"]) -> str | None:
+    directory = bundled_ffmpeg_dir()
+    if directory is not None:
+        executable = directory / f"{name}.exe"
+        if executable.is_file():
+            return str(executable)
+    return shutil.which(name)
+
+
 def check_ffmpeg_available() -> FfmpegAvailability:
-    """Check whether `ffmpeg` and `ffprobe` are on the system PATH.
+    """Check for the bundled or system FFmpeg tools.
 
     Video synchronization (skelly_synchronize) shells out to both binaries, so
     a missing install only surfaces as a `FileNotFoundError` once a sync job is
     already running - this lets the UI warn the user up front instead.
     """
-    ffmpeg_path = shutil.which("ffmpeg")
-    ffprobe_path = shutil.which("ffprobe")
+    ffmpeg_path = find_ffmpeg_tool("ffmpeg")
+    ffprobe_path = find_ffmpeg_tool("ffprobe")
 
     if ffmpeg_path and ffprobe_path:
         return FfmpegAvailability(

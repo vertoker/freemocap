@@ -19,6 +19,24 @@ from PyInstaller.building.datastruct import Tree
 datas = []
 binaries = []
 hiddenimports = ["encodings.idna"]
+if sys.platform == "win32":
+    hiddenimports.extend([
+        "freemocap.core.camera.directshow_exposure",
+        "freemocap.core.camera.ffmpeg_capture",
+        "freemocap.core.camera.ffmpeg_worker",
+    ])
+
+# Local Windows builds can include the same FFmpeg tools used for capture.
+ffmpeg_dir = os.environ.get("FREEMOCAP_FFMPEG_DIR")
+if sys.platform == "win32" and ffmpeg_dir:
+    for tool in ("ffmpeg.exe", "ffprobe.exe"):
+        executable = Path(ffmpeg_dir) / tool
+        if not executable.is_file():
+            raise FileNotFoundError(f"FREEMOCAP_FFMPEG_DIR is missing {executable}")
+        datas.append((str(executable), "ffmpeg"))
+    license_path = Path(ffmpeg_dir).parent / "LICENSE"
+    if license_path.is_file():
+        datas.append((str(license_path), "ffmpeg"))
 
 # ── OpenCV ──
 binaries.extend(collect_dynamic_libs('cv2'))

@@ -1,3 +1,4 @@
+import {CalibrationCoverage} from './calibration-coverage';
 import React, { useCallback, useMemo, useState, useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import SubactionHeader from "@/components/ui-components/SubactionHeader";
@@ -353,6 +354,7 @@ const CalibrationModule = ({
           ))}
         </div>
   
+        <CalibrationCoverage />
         <div className="stop-calibration flex flex-row flex-1 justify-content-space-between items-center w-full">
           <ButtonSm
             iconClass=""

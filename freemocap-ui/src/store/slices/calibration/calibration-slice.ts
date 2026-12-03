@@ -23,6 +23,8 @@ export type {
     LoadedCalibration,
 } from './calibration-types';
 import type { CalibrationConfig, LoadedCalibration } from './calibration-types';
+import {createCoverage, addCoverageGroups, acceptCoverageFrame, type Coverage, type Observation} from './calibration-coverage';
+import {serverStateReceived, serverDisconnected} from '@/store/slices/connection/connection-slice';
 
 export interface CalibrationDirectoryInfo {
     exists: boolean;
@@ -37,6 +39,8 @@ export interface CalibrationDirectoryInfo {
 
 export interface CalibrationState {
     config: CalibrationConfig;
+    coverage: Coverage | null;
+    coverageGroups: Record<string, string[]>;
     isRecording: boolean;
     recordingProgress: number;
     isLoading: boolean;
@@ -60,6 +64,8 @@ const _persistedCalibrationConfig = loadFromStorage<CalibrationConfig | null>('c
 
 const initialState: CalibrationState = {
     config: _persistedCalibrationConfig ?? { ...DEFAULT_CALIBRATION_CONFIG },
+    coverage: null,
+    coverageGroups: {},
     isRecording: false,
     recordingProgress: 0,
     isLoading: false,
@@ -75,6 +81,9 @@ export const calibrationSlice = createSlice({
     name: 'calibration',
     initialState,
     reducers: {
+        coverageFrameReceived: (state, action: PayloadAction<{groupId: string; frame: number; overlays: Record<string, Observation> | null; now: number}>) => {
+            if (state.isRecording && state.coverage) acceptCoverageFrame(state.coverage, action.payload.groupId, action.payload.frame, action.payload.overlays, action.payload.now);
+        },
         calibrationConfigUpdated: (state, action: PayloadAction<Partial<CalibrationConfig>>) => {
             state.config = { ...state.config, ...action.payload };
         },
@@ -101,15 +110,21 @@ export const calibrationSlice = createSlice({
         resetCalibrationState: () => initialState,
     },
     extraReducers: (builder) => {
+        builder.addCase(serverStateReceived, (state, action) => {
+            state.coverageGroups = Object.fromEntries((action.payload.state.realtime_pipelines ?? []).filter(p => p.alive).map(p => [p.camera_group_id, p.camera_ids]));
+            if (state.isRecording && state.coverage) addCoverageGroups(state.coverage, state.coverageGroups);
+        }).addCase(serverDisconnected, (state) => { state.coverageGroups = {}; });
+
         builder
             .addCase(startCalibrationRecording.pending, (state) => {
                 state.isLoading = true;
                 state.error = null;
             })
-            .addCase(startCalibrationRecording.fulfilled, (state) => {
+            .addCase(startCalibrationRecording.fulfilled, (state, action) => {
                 state.isLoading = false;
                 state.isRecording = true;
                 state.recordingProgress = 0;
+                state.coverage = createCoverage(action.payload.coverageConfig.minSharedViewsPerCamera, action.payload.coverageConfig.useGroundplane, state.coverageGroups);
             })
             .addCase(startCalibrationRecording.rejected, (state, action) => {
                 state.isLoading = false;
@@ -230,6 +245,7 @@ export const selectCanCalibrate = createSelector(
 );
 
 export const {
+    coverageFrameReceived,
     calibrationConfigUpdated,
     calibrationProgressUpdated,
     calibrationErrorCleared,

@@ -4,7 +4,7 @@ import {selectCalibrationRecordingPath} from "./calibration-slice";
 import {getDetailedErrorMessage} from "@/store/slices/thunk-helpers";
 import {serverUrls} from "@/services";
 import {electronIpc} from "@/services/electron-ipc/electron-ipc";
-import type {LoadedCalibration} from "./calibration-slice";
+import type {LoadedCalibration, CalibrationConfig} from "./calibration-slice";
 import {pipelineProgressUpdated, PipelinePhase, PipelineType} from "@/store/slices/pipelines";
 import {getTimestampString} from "@/store/slices/recording/getTimestampString";
 
@@ -86,7 +86,7 @@ export const loadCalibrationToml = createAsyncThunk<
 );
 
 export const startCalibrationRecording = createAsyncThunk<
-    { success: boolean; message?: string; calibrationRecordingPath?: string },
+    { success: boolean; message?: string; calibrationRecordingPath?: string; coverageConfig: CalibrationConfig },
     void,
     { state: RootState; rejectValue: string }
 >(
@@ -129,7 +129,7 @@ export const startCalibrationRecording = createAsyncThunk<
 
             const result = await response.json();
             console.log('✅ Started calibration recording:', result);
-            return result;
+            return {...result, coverageConfig: calibrationTaskConfig};
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             console.error('❌ Failed to start calibration recording:', errorMessage);

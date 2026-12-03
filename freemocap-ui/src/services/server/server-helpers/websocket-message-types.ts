@@ -51,6 +51,7 @@ export function isFramerateUpdate(data: any): data is FramerateUpdateMessage {
 
 export interface FrontendPayloadMessage {
     message_type: 'frontend_payload';
+    camera_group_id: string;
     frame_number: number;
     charuco_overlays: Record<string, CharucoObservation>
     skeleton_overlays: Record<string, SkeletonObservation>
@@ -64,7 +65,8 @@ export function isFrontendPayload(data: any): data is FrontendPayloadMessage {
         data &&
         typeof data === 'object' &&
         data.message_type === 'frontend_payload' &&
-        data.frame_number && typeof data.frame_number === 'number'
+        typeof data.camera_group_id === 'string' &&
+        Number.isSafeInteger(data.frame_number)
     );
 }
 

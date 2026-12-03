@@ -55,6 +55,7 @@ export class PythonServer {
             pythonProcess = exec(`"${executablePath}"`, {
                 env: {
                     ...process.env,
+                    PYTHONUTF8: process.env.PYTHONUTF8 ?? '1',
                     // Tell the Python server which data folder to use (see base-folder.ts).
                     [FREEMOCAP_BASE_FOLDER_ENV_VAR]: getBaseDataFolder(),
                 },
