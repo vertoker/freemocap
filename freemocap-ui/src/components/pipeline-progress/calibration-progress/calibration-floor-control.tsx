@@ -19,9 +19,10 @@ interface Props {
     calibrationPath: string;
     board: CharucoBoardConfig;
     hasCalibratedCamera: boolean;
+    floorAligned: boolean;
 }
 
-export function CalibrationFloorControl({calibrationPath, board, hasCalibratedCamera}: Props) {
+export function CalibrationFloorControl({calibrationPath, board, hasCalibratedCamera, floorAligned}: Props) {
     const dispatch = useAppDispatch();
     const recording = useAppSelector(state => state.connection.cameraGroups.some(group => group.recording_in_progress));
     const realtimeConfig = useAppSelector(state => state.realtime.pipelineConfig);
@@ -63,6 +64,11 @@ export function CalibrationFloorControl({calibrationPath, board, hasCalibratedCa
     }, [appliedCamera, applying, body, hasCalibratedCamera, open, recording]);
 
     const setFloor = async () => {
+        if (applying) return;
+        if (recording || !hasCalibratedCamera) {
+            setError(recording ? 'Stop recording to set the floor.' : 'Connect a camera from this calibration.');
+            return;
+        }
         setApplying(true);
         setAppliedCamera(null);
         setError(null);
@@ -91,21 +97,25 @@ export function CalibrationFloorControl({calibrationPath, board, hasCalibratedCa
     else if (applying) status = 'Setting floor…';
     else if (error) status = error;
     else if (previewError) status = previewError;
-    else if (appliedCamera) status = `Floor set from camera ${appliedCamera}.`;
+    else if (appliedCamera) status = `Floor set from camera ${appliedCamera}. You can lift the board.`;
     else if (readyCamera) status = `Camera ${readyCamera} sees the full board.`;
 
-    return <details onToggle={event => {
+    return <details className="calibration-floor" onToggle={event => {
         setOpen(event.currentTarget.open);
         setError(null);
         setAppliedCamera(null);
     }}>
-        <summary>Floor alignment</summary>
-        <div className="p-1 flex flex-row items-center gap-1">
-            <button type="button" className="button sm" onClick={setFloor}
-                disabled={!readyCamera || !hasCalibratedCamera || recording || applying}>
+        <summary className="calibration-floor-summary">
+            <strong>Floor alignment</strong>
+            <span className="calibration-floor-badge" data-state={floorAligned || appliedCamera ? 'success' : undefined}>
+                {floorAligned || appliedCamera ? 'Floor set' : 'Floor not set'}
+            </span>
+        </summary>
+        <div className="calibration-floor-body">
+            <p className="calibration-floor-feedback" data-warning={!!(error || previewError) || undefined} role="status">{status}</p>
+            <button type="button" className="calibration-floor-action" onClick={setFloor} disabled={applying}>
                 Set floor from board
             </button>
-            <p className="text sm" role="status">{status}</p>
         </div>
     </details>;
 }

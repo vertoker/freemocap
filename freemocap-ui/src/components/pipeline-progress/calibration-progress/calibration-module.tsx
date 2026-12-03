@@ -480,6 +480,7 @@ const CalibrationModule = ({
         </div>
         {isElectron && appMode === 'streaming' && loadedCalibration?.path && (
           <CalibrationFloorControl calibrationPath={loadedCalibration.path} board={config.charucoBoard}
+            floorAligned={loadedCalibration.metadata?.groundplane_applied === true}
             hasCalibratedCamera={loadedCalibration.cameras.some(camera => connectedCameraIds.includes(camera.id))} />
         )}
       </div>

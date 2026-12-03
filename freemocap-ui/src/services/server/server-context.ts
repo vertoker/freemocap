@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { FramerateStore } from './server-helpers/framerate-store';
+import type { BoardVisibility } from './server-helpers/canvas-manager';
 import type { LogStore } from './server-helpers/log-store';
 import type { TrackedObjectDefinition } from './server-helpers/tracked-object-definition';
 import type { Point3d, BodyKinematics } from '@/components/viewport3d';
@@ -16,6 +17,7 @@ export interface ServerContextValue {
     setCanvasForCamera: (cameraId: string, canvas: HTMLCanvasElement) => void;
     getFps: (cameraId: string) => number | null;
     getServerFps: () => number | null;
+    getBoardVisibility: (cameraId: string) => BoardVisibility | null;
     getFramerateStore: () => FramerateStore;
     getLogStore: () => LogStore;
     connectedCameraIds: string[];
@@ -27,7 +29,6 @@ export interface ServerContextValue {
     subscribeToBodyKinematics: (cb: (bk: BodyKinematics | null) => void) => () => void;
     getLatestKeypoints: () => KeypointsFrame | null;
     getLatestSkeleton: () => KeypointsFrame | null;
-    setOverlayVisibility: (charuco: boolean, skeleton: boolean) => void;
     trackerSchemas: Record<string, TrackedObjectDefinition>;
     activeTrackerId: string | null;
     getActiveSchema: () => TrackedObjectDefinition | null;

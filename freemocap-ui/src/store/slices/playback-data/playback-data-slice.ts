@@ -68,7 +68,7 @@ const emptyEntry = (): PerRecordingPlaybackData => ({
 
 export const fetchPlaybackBundle = createAsyncThunk<
     PlaybackBundle,
-    { recordingId: string; recordingParentDirectory?: string | null },
+    { recordingId: string; recordingParentDirectory?: string | null; refresh?: boolean },
     { state: RootState; rejectValue: string }
 >(
     'playbackData/fetchBundle',
@@ -81,7 +81,7 @@ export const fetchPlaybackBundle = createAsyncThunk<
             }
             const queryString = params.toString();
             const url = queryString ? `${bundleUrl}?${queryString}` : bundleUrl;
-            const response = await fetch(url);
+            const response = await fetch(url, {cache: 'no-cache'});
             if (!response.ok) {
                 throw new Error(`Bundle fetch failed: ${response.status}`);
             }
@@ -130,10 +130,10 @@ export const fetchPlaybackBundle = createAsyncThunk<
         }
     },
     {
-        condition: ({recordingId}, {getState}) => {
+        condition: ({recordingId, refresh}, {getState}) => {
             const state = getState();
             const existing = state.playbackData.byRecordingId[recordingId];
-            if (existing?.bundle || existing?.isLoading) return false;
+            if (existing?.isLoading || (existing?.bundle && !refresh)) return false;
             return true;
         },
     },

@@ -27,9 +27,8 @@ let renderScheduled = false;
 const overlayManager = new OverlayManager();
 let latestCharuco: CharucoObservation | null = null;
 let latestSkeleton: SkeletonObservation | null = null;
-let lastOverlayTime = 0;
-let charucoEnabled = true;
-let skeletonEnabled = true;
+let lastCharucoTime = 0;
+let lastSkeletonTime = 0;
 
 interface InitMessage { type: "init"; canvas: OffscreenCanvas; }
 interface FrameMessage { type: "frame"; bitmap: ImageBitmap; }
@@ -38,13 +37,12 @@ interface OverlaysMessage {
     charuco: CharucoObservation | null;
     skeleton: SkeletonObservation | null;
 }
-interface VisibilityMessage { type: "visibility"; charuco: boolean; skeleton: boolean; }
 interface SchemaMessage {
     type: "schema";
     schemas: Record<string, TrackedObjectDefinition>;
     activeId: string | null;
 }
-type InboundMessage = InitMessage | FrameMessage | OverlaysMessage | VisibilityMessage | SchemaMessage;
+type InboundMessage = InitMessage | FrameMessage | OverlaysMessage | SchemaMessage;
 
 self.addEventListener("message", (event: MessageEvent) => {
     const msg = event.data as InboundMessage;
@@ -59,15 +57,14 @@ self.addEventListener("message", (event: MessageEvent) => {
             break;
         case "overlays":
             // null means "no update this message" (not "clear") — staleness evicts.
-            if (msg.charuco !== null) latestCharuco = msg.charuco;
-            if (msg.skeleton !== null) latestSkeleton = msg.skeleton;
-            lastOverlayTime = performance.now();
-            break;
-        case "visibility":
-            charucoEnabled = msg.charuco;
-            skeletonEnabled = msg.skeleton;
-            if (!charucoEnabled) latestCharuco = null;
-            if (!skeletonEnabled) latestSkeleton = null;
+            if (msg.charuco !== null) {
+                latestCharuco = msg.charuco;
+                lastCharucoTime = performance.now();
+            }
+            if (msg.skeleton !== null) {
+                latestSkeleton = msg.skeleton;
+                lastSkeletonTime = performance.now();
+            }
             break;
         case "schema":
             overlayManager.setTrackerSchemas(msg.schemas, msg.activeId ?? undefined);
@@ -76,13 +73,12 @@ self.addEventListener("message", (event: MessageEvent) => {
 });
 
 function handleFrame(bitmap: ImageBitmap): void {
-    const overlayFresh = performance.now() - lastOverlayTime <= OVERLAY_STALE_MS;
-    if (!overlayFresh) {
-        latestCharuco = null;
-        latestSkeleton = null;
-    }
-    const charucoObs = charucoEnabled && overlayFresh ? latestCharuco : null;
-    const skeletonObs = skeletonEnabled && overlayFresh ? latestSkeleton : null;
+    const now = performance.now();
+    if (now - lastCharucoTime > OVERLAY_STALE_MS) latestCharuco = null;
+    if (now - lastSkeletonTime > OVERLAY_STALE_MS) latestSkeleton = null;
+    const boardMarkersVisible = latestCharuco && (latestCharuco.charuco_corners.length > 0 || latestCharuco.aruco_markers.length > 0);
+    const charucoObs = boardMarkersVisible ? latestCharuco : null;
+    const skeletonObs = latestSkeleton;
 
     if (charucoObs || skeletonObs) {
         overlayManager.processFrame("", bitmap, charucoObs, skeletonObs)

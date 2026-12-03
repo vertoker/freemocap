@@ -13,7 +13,7 @@ export interface FloorCandidate {
     imageArea: number;
 }
 interface Group { cameraIds: string[]; lastFrame: number | null; pairs: Record<string, Pair>; tracks: Record<string, Track>; floorCandidate?: FloorCandidate }
-export interface Coverage { target: number; floorEnabled: boolean; floorReady: boolean; floorDeadline: number; groups: Record<string, Group>; received: number; skipped: number; board?: CharucoBoardConfig; floorReference?: FloorCandidate }
+export interface Coverage { target: number; floorEnabled: boolean; floorReady: boolean; floorDeadline: number; groups: Record<string, Group>; received: number; skipped: number; board?: CharucoBoardConfig; floorReference?: FloorCandidate; floorCaptureMissed?: boolean }
 const INITIAL_FLOOR_WINDOW_MS = 10_000;
 const VISIBILITY_TIMEOUT_MS = 450;
 const key = (left: string, right: string) => JSON.stringify([left, right]);
@@ -51,6 +51,18 @@ export function selectFloorCandidate(state: Coverage, now: number): FloorCandida
         .sort((a, b) => b.imageArea - a.imageArea)[0];
 }
 
+export function captureFloorReference(state: Coverage, now: number): void {
+    const candidate = selectFloorCandidate(state, now);
+    state.floorCaptureMissed = !candidate;
+    if (candidate) {
+        state.floorReference = {
+            ...candidate,
+            image_size: [...candidate.image_size],
+            corners: candidate.corners.map(point => ({...point})),
+        };
+    }
+}
+
 function findCompleteBoard(ids: string[], overlays: Record<string, Observation>, board: CharucoBoardConfig,
                            frame: number, now: number): FloorCandidate | undefined {
     const expected = (board.squares_x - 1) * (board.squares_y - 1);
@@ -80,7 +92,7 @@ export function acceptCoverageFrame(state: Coverage, groupId: string, frame: num
     if (group.lastFrame !== null) state.skipped += frame - group.lastFrame - 1;
     group.lastFrame = frame; state.received++;
     const ids = group.cameraIds;
-    if (state.board && !state.floorReference) group.floorCandidate = findCompleteBoard(ids, overlays, state.board, frame, now);
+    if (state.board) group.floorCandidate = findCompleteBoard(ids, overlays, state.board, frame, now);
     for (let i=0; i<ids.length; i++) for (const rightId of ids.slice(i+1)) {
         const leftId = ids[i], leftObs = overlays[leftId], rightObs = overlays[rightId], pairKey = key(leftId, rightId);
         if (!leftObs || !rightObs) continue;

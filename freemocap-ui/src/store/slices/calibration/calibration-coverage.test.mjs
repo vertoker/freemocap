@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { createCoverage, acceptCoverageFrame, coverageRows, coverageComponents, selectFloorCandidate } from './calibration-coverage.ts';
+import { createCoverage, acceptCoverageFrame, coverageRows, coverageComponents, selectFloorCandidate, captureFloorReference } from './calibration-coverage.ts';
 
 const points = Array.from({length: 6}, (_, id) => ({id, x: (id % 3) * 20, y: Math.floor(id / 3) * 20}));
 const obs = (count = 6, dx = 0) => ({metadata: {n_charuco_detected: count}, charuco_corners: points.slice(0, count).map(p => ({...p, x: p.x + dx}))});
@@ -42,4 +42,18 @@ assert.equal(selectFloorCandidate(manual, 12100)?.camera_name, 'a');
 assert.equal(selectFloorCandidate(manual, 12500), undefined);
 acceptCoverageFrame(manual, 'g', 2, {a: {...full, charuco_corners: points.slice(1)}, b: obs(5)}, 12200);
 assert.equal(selectFloorCandidate(manual, 12200), undefined);
+captureFloorReference(manual, 12200);
+assert.equal(manual.floorCaptureMissed, true);
+assert.equal(manual.floorReference, undefined);
+acceptCoverageFrame(manual, 'g', 3, {a: full}, 12300);
+captureFloorReference(manual, 12300);
+assert.equal(manual.floorReference.camera_name, 'a');
+assert.equal(manual.floorCaptureMissed, false);
+captureFloorReference(manual, 13000);
+assert.equal(manual.floorCaptureMissed, true);
+assert.equal(manual.floorReference.camera_name, 'a');
+acceptCoverageFrame(manual, 'g', 4, {b: full}, 13100);
+captureFloorReference(manual, 13100);
+assert.equal(manual.floorReference.camera_name, 'b');
+assert.equal(manual.floorCaptureMissed, false);
 console.log('Calibration coverage tests passed');

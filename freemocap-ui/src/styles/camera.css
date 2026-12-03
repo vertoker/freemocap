@@ -694,3 +694,5 @@
 --color-warning-soft: #ffcc80;
 
 */
+.camera-board-status { color: var(--color-text-secondary); }
+.camera-board-status[data-detected='true'] { color: var(--color-success); }

@@ -8,15 +8,20 @@ export interface CanvasWorker {
     initialized: boolean;
 }
 
+export interface BoardVisibility {
+    corners: number;
+    total: number;
+}
+
 export class CanvasManager {
     private workers: Map<string, CanvasWorker> = new Map();
     private workerErrors: Map<string, number> = new Map();
     private pendingCanvases: Map<string, HTMLCanvasElement> = new Map();
+    private boardVisibility = new Map<string, BoardVisibility & {receivedAt: number}>();
     private readonly maxWorkerErrors: number = 3;
 
-    // Overlay visibility + schema apply to ALL camera workers. Stored so a worker
+    // The tracker schema applies to all camera workers. Stored so a worker
     // created mid-stream (camera added) gets current state right after init.
-    private visibility: { charuco: boolean; skeleton: boolean } = { charuco: true, skeleton: true };
     private schema: { schemas: Record<string, TrackedObjectDefinition>; activeId: string | null } | null = null;
 
     /**
@@ -50,7 +55,6 @@ export class CanvasManager {
 
             // Give the freshly-created worker the current overlay state so a camera
             // added mid-stream composites correctly without waiting for the next toggle.
-            worker.postMessage({ type: 'visibility', charuco: this.visibility.charuco, skeleton: this.visibility.skeleton });
             if (this.schema) {
                 worker.postMessage({ type: 'schema', schemas: this.schema.schemas, activeId: this.schema.activeId });
             }
@@ -136,6 +140,7 @@ export class CanvasManager {
      * Terminate all workers
      */
     public terminateAllWorkers(): void {
+        this.boardVisibility.clear();
         if (this.workers.size === 0) return;
         console.log(`Terminating all workers (${this.workers.size} active)`);
         for (const [cameraId] of this.workers) {
@@ -207,7 +212,17 @@ export class CanvasManager {
         skeleton: Record<string, SkeletonObservation> | null | undefined,
     ): void {
         const cameraIds = new Set<string>();
-        if (charuco) for (const id of Object.keys(charuco)) cameraIds.add(id);
+        if (charuco) {
+            const receivedAt = performance.now();
+            for (const [id, observation] of Object.entries(charuco)) {
+                cameraIds.add(id);
+                this.boardVisibility.set(id, {
+                    corners: observation.metadata.n_charuco_detected,
+                    total: observation.metadata.n_charuco_total,
+                    receivedAt,
+                });
+            }
+        }
         if (skeleton) for (const id of Object.keys(skeleton)) cameraIds.add(id);
 
         for (const cameraId of cameraIds) {
@@ -222,12 +237,9 @@ export class CanvasManager {
         }
     }
 
-    /** Toggle which overlay types every camera worker composites. */
-    public setOverlayVisibility(charuco: boolean, skeleton: boolean): void {
-        this.visibility = { charuco, skeleton };
-        for (const { worker, initialized } of this.workers.values()) {
-            if (initialized) worker.postMessage({ type: "visibility", charuco, skeleton });
-        }
+    public getBoardVisibility(cameraId: string): BoardVisibility | null {
+        const status = this.boardVisibility.get(cameraId);
+        return status && performance.now() - status.receivedAt < 1000 ? status : null;
     }
 
     /** Push the active tracker schema (skeleton connections) to every camera worker. */

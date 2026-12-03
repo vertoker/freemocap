@@ -3,7 +3,6 @@ import type {LoadedVideo} from './RecordingBrowser';
 import {useAppDispatch, useAppSelector} from '@/store';
 import {
     activeRecordingSet,
-    selectActiveRecordingBaseDirectory,
     selectActiveRecordingName,
     selectActiveRecordingOrigin,
     splitParentAndName,
@@ -42,14 +41,15 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({child
     const dispatch = useAppDispatch();
     const activeRecordingOrigin = useAppSelector(selectActiveRecordingOrigin);
     const activeRecordingName = useAppSelector(selectActiveRecordingName);
-    const activeRecordingBaseDirectory = useAppSelector(selectActiveRecordingBaseDirectory);
-
-    const [loadedVideos, setLoadedVideos] = useState<LoadedVideo[]>([]);
+    const [initialVideos, setInitialVideos] = useState<LoadedVideo[]>([]);
     const [loadedRecordingName, setLoadedRecordingName] = useState<string | null>(null);
     const [recordingFps, setRecordingFps] = useState<number | undefined>(undefined);
     const [frameTimestamps, setFrameTimestamps] = useState<Record<string, number[]> | null>(null);
     const [availableSources, setAvailableSources] = useState<Record<string, SourceInfo> | null>(null);
-    const [selectedSource, setSelectedSource] = useState<string | null>(null);
+    const [preferredSource, setPreferredSource] = useState<string | null>(null);
+    const [sourceOverride, setSelectedSource] = useState<string | null>(null);
+    const selectedSource = sourceOverride ?? preferredSource;
+    const loadedVideos = (selectedSource && availableSources?.[selectedSource]?.videos) || initialVideos;
     const currentFrameRef = useRef<number>(0);
 
     const onRecordingLoaded = useCallback((
@@ -59,12 +59,13 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({child
         sources?: Record<string, SourceInfo>,
         preferred?: string,
     ) => {
-        setLoadedVideos(videos);
+        setInitialVideos(videos);
         setLoadedRecordingName(path);
         setRecordingFps(fps);
         setFrameTimestamps(null);
         setAvailableSources(sources ?? null);
-        setSelectedSource(preferred ?? (sources ? Object.keys(sources)[0] ?? null : null));
+        setPreferredSource(preferred ?? (sources ? Object.keys(sources)[0] ?? null : null));
+        setSelectedSource(null);
         currentFrameRef.current = 0;
     }, []);
 
@@ -72,15 +73,12 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({child
         currentFrameRef.current = frame;
     }, []);
 
-    // Watch the Redux-cached bundle for the active recording. When it arrives,
-    // populate local state (videos, fps, timestamps, sources). The bundle is
-    // dispatched once by FileKeypointsSourceProvider — the Redux `condition`
-    // guard prevents duplicate requests.
+    // Apply new sources when processing finishes, preserving the frame and any
+    // explicit source selection for the recording already open.
     const bundle = useAppSelector(selectPlaybackBundle(activeRecordingName));
 
     useEffect(() => {
         if (!bundle || activeRecordingOrigin === 'pending-capture') return;
-        if (bundle.recordingId === loadedRecordingName) return;
 
         const sources: Record<string, SourceInfo> = {};
         for (const [key, source] of Object.entries(bundle.videos.sources)) {
@@ -91,27 +89,17 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({child
                 videos: source.videos,
             };
         }
-        const preferred = bundle.videos.preferredSource;
-        const preferredVids = sources[preferred]?.videos ?? [];
-
-        setLoadedVideos(preferredVids);
+        if (bundle.recordingId !== loadedRecordingName) {
+            setInitialVideos([]);
+            setSelectedSource(null);
+            currentFrameRef.current = 0;
+        }
         setLoadedRecordingName(bundle.recordingId);
         setRecordingFps(bundle.recordingFps ?? undefined);
         setFrameTimestamps(bundle.timestamps?.timestamps ?? null);
         setAvailableSources(sources);
-        setSelectedSource(preferred);
-        currentFrameRef.current = 0;
+        setPreferredSource(bundle.videos.preferredSource);
     }, [bundle, loadedRecordingName, activeRecordingOrigin]);
-
-    // When selectedSource changes, swap loadedVideos to the new source's pre-fetched list.
-    useEffect(() => {
-        if (!selectedSource || !availableSources) return;
-        const source = availableSources[selectedSource];
-        if (!source?.videos.length) return;
-        setLoadedVideos(source.videos);
-        setFrameTimestamps(null);
-        currentFrameRef.current = 0;
-    }, [selectedSource, availableSources]);
 
     // Bootstrap: if no active recording on mount, auto-pick the most recent from cache.
     const recordingsList = useAppSelector(selectRecordingsList);

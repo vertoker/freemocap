@@ -9,6 +9,7 @@ interface VideoEntry {
 
 interface UsePlaybackControllerArgs {
     videos: VideoEntry[];
+    recordingPath: string | null;
     recordingFps?: number;
     frameTimestamps?: Record<string, number[]> | null;
     initialFrame?: number;
@@ -43,6 +44,7 @@ function formatSeconds(frame: number, fps: number): string {
 
 export function usePlaybackController({
     videos,
+    recordingPath,
     recordingFps,
     frameTimestamps,
     initialFrame = 0,
@@ -63,7 +65,7 @@ export function usePlaybackController({
     const frameTimestampsRef = useRef<Record<string, number[]> | null>(null);
     const onFrameChangeRef = useRef(onFrameChange);
     onFrameChangeRef.current = onFrameChange;
-    const didSeekInitialRef = useRef(false);
+    const pendingSourceFrameRef = useRef<number | null>(null);
 
     // Leader-based sync
     const leaderIdRef = useRef<string | null>(null);
@@ -94,8 +96,12 @@ export function usePlaybackController({
     const isLoopingRef = useRef(false);
     const [erroredVideos, setErroredVideos] = useState<Set<string>>(new Set());
 
+    // Include URLs because video IDs can be shared by both playback sources.
+    const videoSetKey = videos.map(v => `${v.videoId}::${v.streamUrl}`).sort().join('|');
+    const prevVideoIdsRef = useRef('');
+    const prevRecordingPathRef = useRef<string | null>(null);
     const fps = recordingFps || 30;
-    const allReady = videosReady >= videos.length && videos.length > 0;
+    const allReady = videoSetKey === prevVideoIdsRef.current && videosReady >= videos.length && videos.length > 0;
     const currentTime = fpsRef.current > 0 ? currentFrameRef.current / fpsRef.current : 0;
 
     // Keep refs in sync
@@ -106,17 +112,13 @@ export function usePlaybackController({
         if (recordingFps && recordingFps > 0) fpsRef.current = recordingFps;
     }, [recordingFps]);
 
-    // Track the previous set of video IDs+URLs so we reset state whenever the
-    // recording changes — even when the same cameras are used across recordings.
-    // The `videos` prop is a fresh array on every render (from loadedVideos.map()
-    // in PlaybackPage), so we can't use array reference equality.
-    const prevVideoIdsRef = useRef<string>('');
-
-    // Elect leader and reset per-video-set state when video IDs or stream URLs change
+    // Elect a leader and reset per-video state when the source changes.
     useEffect(() => {
-        const currentIds = videos.map(v => `${v.videoId}::${v.streamUrl}`).sort().join('|');
-        if (currentIds !== prevVideoIdsRef.current) {
-            prevVideoIdsRef.current = currentIds;
+        if (videoSetKey !== prevVideoIdsRef.current) {
+            const sameRecording = prevVideoIdsRef.current && recordingPath === prevRecordingPathRef.current;
+            pendingSourceFrameRef.current = sameRecording ? currentFrameRef.current : initialFrame;
+            prevVideoIdsRef.current = videoSetKey;
+            prevRecordingPathRef.current = recordingPath;
             isPlayingRef.current = false;
             setIsPlaying(false);
             setVideosReady(0);
@@ -126,10 +128,9 @@ export function usePlaybackController({
             setCurrentFrame(0);
             totalFramesRef.current = 0;
             currentFrameRef.current = 0;
-            didSeekInitialRef.current = false;
         }
         leaderIdRef.current = videos.length > 0 ? videos[0].videoId : null;
-    }, [videos]);
+    }, [videos, videoSetKey, recordingPath, initialFrame]);
 
     // Direct DOM overlay updates
     const updateOverlays = useCallback((frame: number) => {
@@ -338,6 +339,7 @@ export function usePlaybackController({
         }
         const clamped = Math.max(0, Math.min(frame, totalFramesRef.current - 1));
         currentFrameRef.current = clamped;
+        onFrameChangeRef.current?.(clamped);
         updateOverlays(clamped);
         setCurrentFrame(clamped);
         const targetTime = fpsRef.current > 0 ? clamped / fpsRef.current : 0;
@@ -384,13 +386,14 @@ export function usePlaybackController({
         setIsLooping((prev) => !prev);
     }, []);
 
-    // Seek to initialFrame once all videos are ready
+    // Restore the captured frame once the new source has loaded its metadata.
     useEffect(() => {
-        if (allReady && !didSeekInitialRef.current && initialFrame > 0) {
-            didSeekInitialRef.current = true;
-            seekAllToFrame(initialFrame);
+        const frame = pendingSourceFrameRef.current;
+        if (allReady && totalFrames > 0 && frame !== null) {
+            pendingSourceFrameRef.current = null;
+            if (frame > 0) seekAllToFrame(frame);
         }
-    }, [allReady, initialFrame, seekAllToFrame]);
+    }, [allReady, totalFrames, seekAllToFrame]);
 
     // Keyboard shortcuts
     useEffect(() => {

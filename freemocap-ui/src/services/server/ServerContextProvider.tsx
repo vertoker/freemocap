@@ -530,6 +530,10 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
         return serverFpsRef.current;
     }, []);
 
+    const getBoardVisibility = useCallback((cameraId: string) => {
+        return canvasManagerRef.current?.getBoardVisibility(cameraId) ?? null;
+    }, []);
+
     const getFramerateStore = useCallback((): FramerateStore => {
         return framerateStoreRef.current;
     }, []);
@@ -577,10 +581,6 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
         return skeletonRef.current;
     }, []);
 
-    const setOverlayVisibility = useCallback((charuco: boolean, skeleton: boolean): void => {
-        canvasManagerRef.current?.setOverlayVisibility(charuco, skeleton);
-    }, []);
-
     const getActiveSchema = useCallback((): TrackedObjectDefinition | null => {
         const id = activeTrackerIdRef.current;
         if (!id) return null;
@@ -607,6 +607,7 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
         sendWebsocketMessage,
         setCanvasForCamera,
         getFps,
+        getBoardVisibility,
         getServerFps,
         getFramerateStore,
         getLogStore,
@@ -619,11 +620,10 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
         subscribeToBodyKinematics,
         getLatestKeypoints,
         getLatestSkeleton,
-        setOverlayVisibility,
         trackerSchemas,
         activeTrackerId,
         getActiveSchema,
-    }), [isConnected, isFailed, connectedCameraIds, trackerSchemas, activeTrackerId, connect, disconnect, sendWebsocketMessage, setCanvasForCamera, getFps, getServerFps, getFramerateStore, getLogStore, updateServerConnection, subscribeToKeypoints, subscribeToSkeleton, subscribeToCenterOfMass, subscribeToXcom, subscribeToBodyKinematics, getLatestKeypoints, getLatestSkeleton, setOverlayVisibility, getActiveSchema]);
+    }), [isConnected, isFailed, connectedCameraIds, trackerSchemas, activeTrackerId, connect, disconnect, sendWebsocketMessage, setCanvasForCamera, getFps, getServerFps, getBoardVisibility, getFramerateStore, getLogStore, updateServerConnection, subscribeToKeypoints, subscribeToSkeleton, subscribeToCenterOfMass, subscribeToXcom, subscribeToBodyKinematics, getLatestKeypoints, getLatestSkeleton, getActiveSchema]);
 
     return (
         <ServerContext.Provider value={contextValue}>

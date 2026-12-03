@@ -13,20 +13,43 @@ import IconButton from "@/components/ui-components/IconButton";
 import {Panel, PanelGroup, PanelResizeHandle} from "react-resizable-panels";
 import {ThreeJsCanvas} from "@/components/viewport3d/ThreeJsCanvas";
 import {FileKeypointsSourceProvider} from "@/components/viewport3d/FileKeypointsSourceProvider";
-import {useAppSelector} from "@/store";
+import {useAppDispatch, useAppSelector} from "@/store";
 import {
     selectActiveRecordingBaseDirectory,
     selectActiveRecordingFullPath,
     selectActiveRecordingName,
+    selectActiveRecordingOrigin,
 } from "@/store/slices/active-recording/active-recording-slice";
+import {fetchPlaybackBundle, selectPlaybackBundle} from "@/store/slices/playback-data/playback-data-slice";
+import {selectGroupedPipelinesAll} from "@/store/slices/pipelines";
+import {openRecordingInBlender, selectBlender} from "@/store/slices/blender";
 
 const PlaybackPage: React.FC = () => {
     const {t} = useTranslation();
     const {api} = useElectronIPC();
     const ctx = usePlaybackContext();
+    const dispatch = useAppDispatch();
     const activeRecordingPath = useAppSelector(selectActiveRecordingFullPath);
     const activeRecordingName = useAppSelector(selectActiveRecordingName);
     const activeRecordingBaseDirectory = useAppSelector(selectActiveRecordingBaseDirectory);
+    const activeRecordingOrigin = useAppSelector(selectActiveRecordingOrigin);
+    const bundle = useAppSelector(selectPlaybackBundle(activeRecordingName));
+    const {isOpening: blenderOpening, error: blenderError} = useAppSelector(selectBlender);
+    const hasBlendFile = bundle?.statusSummary.has_blend_file;
+    const recordingPipelines = useAppSelector(selectGroupedPipelinesAll);
+    const normalizedPath = activeRecordingPath?.replaceAll("\\", "/");
+    const matchingPipelines = recordingPipelines.filter(group => group.recordingPath.replaceAll("\\", "/") === normalizedPath);
+    const isProcessing = matchingPipelines.some(group => group.isActive);
+    const lastProcessedAt = matchingPipelines.reduce((latest, group) => Math.max(latest, group.aggregator?.completedAt ?? 0), 0);
+
+    useEffect(() => {
+        if (!activeRecordingName || activeRecordingOrigin === "pending-capture") return;
+        dispatch(fetchPlaybackBundle({
+            recordingId: activeRecordingName,
+            recordingParentDirectory: activeRecordingBaseDirectory,
+            refresh: true,
+        }));
+    }, [activeRecordingName, activeRecordingBaseDirectory, activeRecordingOrigin, lastProcessedAt, dispatch]);
 
     const [settings, setSettings] = useState<CameraSettings>({
         columns: null,
@@ -75,6 +98,7 @@ const PlaybackPage: React.FC = () => {
 
     const controller = usePlaybackController({
         videos: videoEntries,
+        recordingPath,
         recordingFps,
         frameTimestamps,
         initialFrame: ctx?.cachedCurrentFrame ?? 0,
@@ -141,6 +165,14 @@ const PlaybackPage: React.FC = () => {
 
                             <div className="flex-1"/>
 
+                            {hasBlendFile && recordingPath && (
+                                <button className="button sm br-1" type="button" disabled={blenderOpening}
+                                        onClick={() => dispatch(openRecordingInBlender({recordingFolderPath: recordingPath}))}>
+                                    {blenderOpening ? "Opening Blender…" : "Open in Blender"}
+                                </button>
+                            )}
+                            {hasBlendFile && blenderError && <span className="text sm" role="alert">{blenderError}</span>}
+
                             <span title={t('cameraStreams')} className="tag text sm">
                                 {t('cameraCount', {count: loadedVideos.length})}
                             </span>
@@ -187,8 +219,10 @@ const PlaybackPage: React.FC = () => {
                                     <Panel defaultSize={40} minSize={10}>
                                         <div className="h-full">
                                             <FileKeypointsSourceProvider
+                                                key={activeRecordingPath}
                                                 recordingId={activeRecordingName}
                                                 recordingParentDirectory={activeRecordingBaseDirectory}
+                                                dataRevision={lastProcessedAt}
                                                 currentFrameRef={controller.currentFrameRef}
                                             >
                                                 <ThreeJsCanvas/>
@@ -229,6 +263,7 @@ const PlaybackPage: React.FC = () => {
                             availableSources={availableSources}
                             selectedSource={selectedSource}
                             onSourceChange={setSelectedSource}
+                            isProcessing={isProcessing}
                         />
                     </div>
                 </ErrorBoundary>

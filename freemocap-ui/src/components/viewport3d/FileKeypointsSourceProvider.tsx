@@ -10,7 +10,7 @@ import {
 import {serverUrls} from "@/constants/server-urls";
 import {VIEWPORT_WORKER} from "./ThreeJsCanvas";
 import {useAppDispatch, useAppSelector} from "@/store";
-import {fetchPlaybackBundle, selectPlaybackBundle} from "@/store/slices/playback-data/playback-data-slice";
+import {selectPlaybackBundle} from "@/store/slices/playback-data/playback-data-slice";
 import {calibrationLoadedFromBundle} from "@/store/slices/calibration/calibration-slice";
 
 /**
@@ -278,24 +278,14 @@ function fireSubscribers(traj: TrajectoryData): void {
 export const FileKeypointsSourceProvider: React.FC<{
     recordingId: string | null;
     recordingParentDirectory?: string | null;
+    dataRevision: number;
     currentFrameRef: React.RefObject<number>;
     children: React.ReactNode;
-}> = ({recordingId, recordingParentDirectory, currentFrameRef, children}) => {
+}> = ({recordingId, recordingParentDirectory, dataRevision, currentFrameRef, children}) => {
 
     const keypointsRef = useRef<TrajectoryData>(emptyTrajectory());
     const faceContourNamesRef = useRef<string[]>([]);
     const dispatch = useAppDispatch();
-
-    // Fetch the playback bundle (calibration + tracker-schema + status) via
-    // Redux thunk. The `condition` guard prevents duplicate requests when
-    // StrictMode remounts the component.
-    useEffect(() => {
-        if (!recordingId) return;
-        dispatch(fetchPlaybackBundle({
-            recordingId,
-            recordingParentDirectory,
-        }));
-    }, [recordingId, recordingParentDirectory, dispatch]);
 
     // When the bundle arrives from Redux, forward calibration + tracker-schema
     // to the viewport3d worker and populate the calibration Redux slice so
@@ -330,7 +320,7 @@ export const FileKeypointsSourceProvider: React.FC<{
         dispatch(calibrationLoadedFromBundle(bundle.calibration));
     }, [bundle, dispatch]);
 
-    // Load + decode the parquet whenever recordingId changes.
+    // Load the trajectory when opening a recording and when its processing finishes.
     useEffect(() => {
         if (!recordingId) {
             keypointsRef.current = emptyTrajectory();
@@ -350,7 +340,7 @@ export const FileKeypointsSourceProvider: React.FC<{
                 const url = `${baseUrl}/freemocap/playback/${encodeURIComponent(recordingId)}/parquet${qs ? `?${qs}` : ''}`;
 
                 const t0 = performance.now();
-                const resp = await fetch(url, {signal: controller.signal});
+                const resp = await fetch(url, {signal: controller.signal, cache: "no-cache"});
                 if (!resp.ok) {
                     console.warn(`[FileKeypointsSource] parquet fetch failed: ${resp.status}`);
                     return;
@@ -415,7 +405,7 @@ export const FileKeypointsSourceProvider: React.FC<{
         })();
 
         return () => controller.abort();
-    }, [recordingId, recordingParentDirectory]);
+    }, [recordingId, recordingParentDirectory, dataRevision]);
 
     // rAF loop: poll the controller's frame ref and push updates when the
     // integer frame changes.
@@ -439,22 +429,22 @@ export const FileKeypointsSourceProvider: React.FC<{
         return () => cancelAnimationFrame(raf);
     }, [currentFrameRef]);
 
-    const source = useMemo<KeypointsSource>(() => ({
-        subscribeToKeypoints: (cb: KeypointsCallback) => {
+    const source = useMemo<KeypointsSource>(() => {
+        const subscribe = (cb: KeypointsCallback) => {
             keypointsRef.current.subscribers.add(cb);
             if (keypointsRef.current.frameCount > 0 && keypointsRef.current.lastEmittedFrame >= 0) {
                 cb(keypointsRef.current.scratchFrame);
             }
             return () => { keypointsRef.current.subscribers.delete(cb); };
-        },
-        subscribeToSkeleton: (_cb: KeypointsCallback) => {
-            // Playback has no skeleton data — return no-op unsubscribe.
-            return () => {};
-        },
-        getLatestKeypoints: () =>
-            keypointsRef.current.frameCount > 0 ? keypointsRef.current.scratchFrame : null,
-        getLatestSkeleton: () => null,  // playback has no realtime skeleton fitter
-    }), []);
+        };
+        const getLatest = () => keypointsRef.current.frameCount > 0 ? keypointsRef.current.scratchFrame : null;
+        return {
+            subscribeToKeypoints: subscribe,
+            subscribeToSkeleton: subscribe,
+            getLatestKeypoints: getLatest,
+            getLatestSkeleton: getLatest,
+        };
+    }, []);
 
     return (
         <KeypointsSourceProvider source={source}>

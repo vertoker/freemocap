@@ -71,9 +71,6 @@ export class CharucoOverlayRenderer extends BaseOverlayRenderer {
             this.drawCharucoSegments(observation.charuco_corners);
         }
 
-        // Draw info overlay
-        this.drawCharucoInfo(observation);
-
         this.ctx.restore();
     }
 
@@ -136,62 +133,4 @@ export class CharucoOverlayRenderer extends BaseOverlayRenderer {
         }
     }
 
-    private drawCharucoInfo(observation: CharucoObservation): void {
-        const { metadata, frame_number } = observation;
-
-        // Build status info
-        let statusText = '';
-        let statusColor = '';
-        if (metadata.n_charuco_detected === 0 && metadata.n_aruco_detected === 0) {
-            statusText = '⚠ NO BOARD DETECTED';
-            statusColor = '#FF4444';
-        } else if (metadata.n_charuco_detected < 4) {
-            statusText = '⚠ INSUFFICIENT CORNERS';
-            statusColor = '#FFAA00';
-        } else {
-            statusText = '✔ BOARD DETECTED';
-            statusColor = '#00FF00';
-        }
-
-        const additionalInfo = [
-            `Charuco: ${metadata.n_charuco_detected}/${metadata.n_charuco_total} | ` +
-            `ArUco: ${metadata.n_aruco_detected}/${metadata.n_aruco_total}` +
-            (metadata.has_pose ? ' | POSE ✔' : ''),
-            statusText,
-        ];
-
-        // Draw background and info
-        this.ctx.fillStyle = this.INFO_BG;
-        this.ctx.fillRect(5, 5, 500, 85);
-
-        this.drawText(
-            `Frame: ${frame_number}`,
-            10,
-            25,
-            14,
-            this.TEXT_COLOR,
-            this.TEXT_STROKE,
-            2
-        );
-
-        this.drawText(
-            additionalInfo[0],
-            10,
-            50,
-            14,
-            this.TEXT_COLOR,
-            this.TEXT_STROKE,
-            2
-        );
-
-        this.drawText(
-            additionalInfo[1],
-            10,
-            75,
-            16,
-            statusColor,
-            this.TEXT_STROKE,
-            2
-        );
-    }
 }

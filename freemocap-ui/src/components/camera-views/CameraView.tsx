@@ -10,8 +10,8 @@ interface CameraViewProps {
     maxWidth?: boolean;
 }
 
-/** How often (ms) to update the FPS display text. 4Hz is plenty for a number readout. */
-const FPS_UPDATE_INTERVAL_MS = 1000;
+/** Refresh the camera footer at 4 Hz, independently of video rendering. */
+const CAMERA_STATUS_INTERVAL_MS = 250;
 
 /**
  * CameraView component - renders a canvas for a single camera feed.
@@ -25,8 +25,9 @@ export const CameraView: React.FC<CameraViewProps> = memo(({cameraIndex, cameraI
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const displayFpsRef = useRef<HTMLSpanElement>(null);
     const serverFpsRef = useRef<HTMLSpanElement>(null);
+    const boardRef = useRef<HTMLSpanElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
-    const { setCanvasForCamera, getFps, getServerFps } = useServer();
+    const { setCanvasForCamera, getFps, getServerFps, getBoardVisibility } = useServer();
 
     const { zoomWrapperStyle, cursor, containerHandlers } = useZoomTransform(containerRef);
 
@@ -40,7 +41,7 @@ export const CameraView: React.FC<CameraViewProps> = memo(({cameraIndex, cameraI
 
     // Update FPS displays at a low frequency via setInterval
     useEffect(() => {
-        const updateFps = () => {
+        const updateStatus = () => {
             const displayFps = getFps(cameraId);
             if (displayFpsRef.current) {
                 displayFpsRef.current.textContent = displayFps !== null
@@ -53,11 +54,17 @@ export const CameraView: React.FC<CameraViewProps> = memo(({cameraIndex, cameraI
                     ? `${srvFps.toFixed(1)}`
                     : '--';
             }
+            const board = getBoardVisibility(cameraId);
+            if (boardRef.current) {
+                boardRef.current.hidden = !board;
+                boardRef.current.textContent = board?.total ? `Board ${board.corners}/${board.total}` : 'Board not visible';
+                boardRef.current.dataset.detected = board && board.corners >= 4 ? 'true' : 'false';
+            }
         };
 
-        const intervalId = setInterval(updateFps, FPS_UPDATE_INTERVAL_MS);
+        const intervalId = setInterval(updateStatus, CAMERA_STATUS_INTERVAL_MS);
         return () => clearInterval(intervalId);
-    }, [cameraId, getFps, getServerFps]);
+    }, [cameraId, getFps, getServerFps, getBoardVisibility]);
 
     const canvasStyle = useMemo((): React.CSSProperties => {
         if (maxWidth) {
@@ -96,7 +103,7 @@ export const CameraView: React.FC<CameraViewProps> = memo(({cameraIndex, cameraI
                     lineHeight: 1.4,
                 }}
             >
-                <div className="camera-stats flex" style={{ fontSize: '10px', marginTop: '2px', gap: '6px', whiteSpace: 'nowrap' }}>
+                <div className="camera-stats flex" style={{ fontSize: '10px', marginTop: '2px', gap: '6px', flexWrap: 'wrap', whiteSpace: 'nowrap' }}>
                     <span style={{color:'#aaa'}}>#{cameraIndex} - {cameraId}</span>
                     <span style={{ color: frontendColor }}>
                         D:<span ref={displayFpsRef} style={{display: 'inline-block', minWidth: '5ch', textAlign: 'right'}}>--</span>
@@ -105,6 +112,7 @@ export const CameraView: React.FC<CameraViewProps> = memo(({cameraIndex, cameraI
                         S:<span ref={serverFpsRef} style={{display: 'inline-block', minWidth: '5ch', textAlign: 'right'}}>--</span>
                     </span>
                     <span style={{ color: '#aaa' }}>fps</span>
+                    <span ref={boardRef} className="camera-board-status" hidden />
                 </div>
             </div>
         </div>

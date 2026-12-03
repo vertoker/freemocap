@@ -10,6 +10,7 @@ import {
     selectCanDisconnectPipeline,
     selectIsPipelineConnected,
     selectIsPipelineLoading,
+    selectPipelineError,
     selectPipelineConfig,
 } from "@/store/slices/realtime";
 import {RealtimePipelineConfig} from "@/store/slices/realtime/realtime-types";
@@ -24,22 +25,24 @@ export function useRealtimePipelineSync() {
 
     const isConnected = useAppSelector(selectIsPipelineConnected);
     const isLoading = useAppSelector(selectIsPipelineLoading);
+    const error = useAppSelector(selectPipelineError);
     const canConnect = useAppSelector(selectCanConnectPipeline);
     const canDisconnect = useAppSelector(selectCanDisconnectPipeline);
     const pipelineConfig = useAppSelector(selectPipelineConfig);
     const cameraNodeConfig = useAppSelector(selectCameraNodeConfig);
     const aggregatorConfig = useAppSelector(selectAggregatorConfig);
 
-    /** Applies a new pipeline config live if connected, otherwise updates local config only. */
+    /** A preview control can also start the pipeline when cameras are ready. */
     const applyOrUpdatePipelineConfig = useCallback(
-        (newConfig: RealtimePipelineConfig) => {
-            if (isConnected) {
+        (newConfig: RealtimePipelineConfig, startPreview = false) => {
+            if (isLoading) return;
+            if (isConnected || (startPreview && canConnect)) {
                 dispatch(applyRealtimePipeline(newConfig));
             } else {
                 dispatch(pipelineConfigUpdated(newConfig));
             }
         },
-        [dispatch, isConnected]
+        [dispatch, isConnected, isLoading, canConnect]
     );
 
     /** Re-applies the current pipeline config if connected — call after a mocap detector/filter config change. */
@@ -62,6 +65,7 @@ export function useRealtimePipelineSync() {
     return {
         isConnected,
         isLoading,
+        error,
         canConnect,
         canDisconnect,
         pipelineConfig,

@@ -23,7 +23,7 @@ export type {
     LoadedCalibration,
 } from './calibration-types';
 import type { CalibrationConfig, LoadedCalibration } from './calibration-types';
-import {createCoverage, addCoverageGroups, acceptCoverageFrame, selectFloorCandidate, type Coverage, type Observation} from './calibration-coverage';
+import {createCoverage, addCoverageGroups, acceptCoverageFrame, captureFloorReference, type Coverage, type Observation} from './calibration-coverage';
 import {serverStateReceived, serverDisconnected} from '@/store/slices/connection/connection-slice';
 
 export interface CalibrationDirectoryInfo {
@@ -85,16 +85,7 @@ export const calibrationSlice = createSlice({
             if (state.isRecording && state.coverage) acceptCoverageFrame(state.coverage, action.payload.groupId, action.payload.frame, action.payload.overlays, action.payload.now);
         },
         floorReferenceSelected: (state, action: PayloadAction<number>) => {
-            if (state.isRecording && !state.isLoading && state.coverage && !state.coverage.floorReference) {
-                const candidate = selectFloorCandidate(state.coverage, action.payload);
-                if (candidate) {
-                    state.coverage.floorReference = {
-                        ...candidate,
-                        image_size: [...candidate.image_size],
-                        corners: candidate.corners.map(point => ({...point})),
-                    };
-                }
-            }
+            if (state.isRecording && !state.isLoading && state.coverage) captureFloorReference(state.coverage, action.payload);
         },
         calibrationConfigUpdated: (state, action: PayloadAction<Partial<CalibrationConfig>>) => {
             state.config = { ...state.config, ...action.payload };

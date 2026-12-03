@@ -11,6 +11,8 @@ import ValueSelector from "@/components/ui-components/ValueSelector";
 import SegmentedControl from "@/components/ui-components/SegmentedControl";
 import { Row } from "@/components/ui-components/Row";
 import { useRealtimePipelineSync } from "@/hooks/useRealtimePipelineSync";
+import { useAppSelector } from "@/store";
+import { selectCalibrationIsRecording } from "@/store/slices/calibration/calibration-slice";
 
 import RTPMediaPipeDetectorSettings from "@/components/pipeline-progress/realtime/realtimepipeline-mediapipedetector-settings";
 import RTPthreeDReconstructionSettings from "@/components/pipeline-progress/realtime/realtimepipeline-3dreconstruction-settings";
@@ -33,6 +35,7 @@ export const SettingsOverlay: React.FC<SettingsOverlayProps> = ({
 }) => {
   const { connectedCameraIds } = useServer();
   const { t } = useTranslation();
+  const isCalibrating = useAppSelector(selectCalibrationIsRecording);
 
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [isAuto, setIsAuto] = useState<boolean>(settings.columns === null);
@@ -59,27 +62,37 @@ export const SettingsOverlay: React.FC<SettingsOverlayProps> = ({
     applyOrUpdatePipelineConfig,
     isConnected,
     isLoading: isPipelineLoading,
+    error: pipelineError,
     canConnect,
     canDisconnect,
     toggleConnection,
   } = useRealtimePipelineSync();
 
-  const charucoEnabled = cameraNodeConfig.charuco_tracking_enabled;
-  const skeletonEnabled = cameraNodeConfig.skeleton_tracking_enabled;
+  const charucoEnabled = isCalibrating || (isConnected && cameraNodeConfig.charuco_tracking_enabled);
+  const skeletonEnabled = !isCalibrating && isConnected && cameraNodeConfig.skeleton_tracking_enabled;
+  const previewDisabled = isCalibrating || isPipelineLoading || !connectedCameraIds.length || (!isConnected && !canConnect);
   const triangulateEnabled = aggregatorConfig.triangulation_enabled;
   const filterEnabled = aggregatorConfig.filter_enabled;
 
   const handleCharucoToggle = () =>
     applyOrUpdatePipelineConfig({
       ...pipelineConfig,
-      camera_node_config: { ...cameraNodeConfig, charuco_tracking_enabled: !charucoEnabled },
-    });
+      camera_node_config: {
+        ...cameraNodeConfig,
+        charuco_tracking_enabled: !charucoEnabled,
+        skeleton_tracking_enabled: skeletonEnabled,
+      },
+    }, true);
 
   const handleSkeletonToggle = () =>
     applyOrUpdatePipelineConfig({
       ...pipelineConfig,
-      camera_node_config: { ...cameraNodeConfig, skeleton_tracking_enabled: !skeletonEnabled },
-    });
+      camera_node_config: {
+        ...cameraNodeConfig,
+        charuco_tracking_enabled: charucoEnabled,
+        skeleton_tracking_enabled: !skeletonEnabled,
+      },
+    }, true);
 
   const handleTriangulateToggle = () =>
     applyOrUpdatePipelineConfig({
@@ -138,9 +151,9 @@ export const SettingsOverlay: React.FC<SettingsOverlayProps> = ({
               icon={skeletonEnabled ? "twodtracking-active-icon" : "twodtracking-icon"}
               onClick={handleSkeletonToggle}
               tooltip
-              tooltipText="2D Tracking"
+              tooltipText={pipelineError ?? (isCalibrating ? "2D body tracking is paused during calibration" : "2D Tracking")}
               tooltipPosition="pos-bottom"
-              disabled={false}
+              disabled={previewDisabled}
               className={`icon-size-25 ${skeletonEnabled ? "active" : ""}`}
             />
 
@@ -150,7 +163,7 @@ export const SettingsOverlay: React.FC<SettingsOverlayProps> = ({
               tooltip
               tooltipText="Charuco Board"
               tooltipPosition="pos-bottom"
-              disabled={false}
+              disabled={previewDisabled}
               className={`icon-size-25 ${charucoEnabled ? "active" : ""}`}
             />
 

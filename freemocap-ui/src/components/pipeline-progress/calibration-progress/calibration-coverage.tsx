@@ -19,12 +19,15 @@ export function CalibrationCoverage() {
     const track = floorTrack(coverage, now);
     const floorReference = coverage.floorReference;
     const floorCandidate = selectFloorCandidate(coverage, now);
+    const captureMissed = coverage.floorCaptureMissed && !floorCandidate;
 
-    let floor = 'Lay the board flat where one camera sees every corner';
-    if (floorReference) floor = `Floor reference selected from camera ${floorReference.camera_name}. You can lift the board.`;
-    else if (floorCandidate) floor = `Camera ${floorCandidate.camera_name} sees the full board`;
+    let floor = 'Lay the board flat where one camera can see all corners.';
+    if (captureMissed) {
+        floor = floorReference ? 'No full board in view. Previous reference kept.' : 'No camera sees all board corners. Show the full board and try again.';
+    }
+    else if (floorReference) floor = `Camera ${floorReference.camera_name} captured the board. You can lift it.`;
+    else if (floorCandidate) floor = `Camera ${floorCandidate.camera_name} sees the full board.`;
     else if (coverage.floorEnabled && coverage.floorReady) floor = 'Initial board pose captured. You can lift the board.';
-    else if (coverage.floorEnabled && now >= coverage.floorDeadline) floor = 'Initial floor window ended. Show the full board to set the floor.';
     else if (coverage.floorEnabled && track) {
         const seconds = Math.min(4, (track.lastSeen - track.start) / 1000).toFixed(1);
         floor = `Floor · Hold the board still · ${seconds} / 4 s · ${track.label}`;
@@ -33,20 +36,26 @@ export function CalibrationCoverage() {
     let coverageStatus = 'Waiting for at least two cameras';
     if (ready) coverageStatus = 'All cameras are connected by pairs at the target';
     else if (components.length > 1) {
-        const groups = components.map(component => component.join(' + ')).join(' | ');
-        coverageStatus = `More shared frames needed between groups: ${groups}`;
+        coverageStatus = `More shared frames needed to connect ${components.length} camera groups.`;
     }
 
     return <section className="calibration-coverage">
-        <strong>Shared ChArUco frames</strong>
-        <div className="flex flex-row items-center gap-1">
-            <button type="button" className="button sm" disabled={!floorCandidate || !!floorReference || isStopping}
+        <div className="calibration-floor">
+            <div className="calibration-floor-header">
+                <strong>Floor alignment</strong>
+                {floorReference && <span className="calibration-floor-badge" data-state="success">Reference captured</span>}
+                {!floorReference && floorCandidate && <span className="calibration-floor-badge">Board ready</span>}
+            </div>
+            <p className="calibration-floor-feedback" data-warning={captureMissed || undefined} role="status">{floor}</p>
+            <button type="button" className="calibration-floor-action" disabled={isStopping}
                 onClick={() => dispatch(floorReferenceSelected(performance.now()))}>
                 Set floor from board
             </button>
-            <p className={floorReference || floorCandidate || coverage.floorReady ? 'coverage-ready' : ''} role="status">{floor}</p>
         </div>
-        <p className={ready ? 'coverage-ready' : ''}>{coverageStatus}</p>
+        <div className="calibration-coverage-heading">
+            <strong>Shared ChArUco frames</strong>
+            <p className={ready ? 'coverage-ready' : ''}>{coverageStatus}</p>
+        </div>
         <div className="calibration-coverage-list">
             <table>
                 <thead><tr><th>Cameras</th><th>Board</th><th>Frames</th></tr></thead>

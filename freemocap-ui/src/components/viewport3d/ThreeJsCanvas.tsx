@@ -221,11 +221,16 @@ export function ThreeJsCanvas() {
   }, [subscribeToKeypoints]);
 
   useEffect(() => {
+    let fittedPlayback = false;
     return subscribeToSkeleton((frame) => {
       if (!_frameHasVisiblePoints(frame)) return;
       VIEWPORT_WORKER.postMessage({ type: "skeleton", data: frame });
+      if (isPlayback && !fittedPlayback) {
+        fittedPlayback = true;
+        VIEWPORT_WORKER.postMessage({ type: "fitCamera", data: frame });
+      }
     });
-  }, [subscribeToSkeleton]);
+  }, [isPlayback, subscribeToSkeleton]);
 
   useEffect(() => {
     if (isPlayback) return;
@@ -253,10 +258,10 @@ export function ThreeJsCanvas() {
   }, [loadedCalibration]);
 
   const handleFit = useCallback(() => {
-    // Use skeleton-only data so the bounding box excludes charuco board corners.
     const skel = getLatestSkeleton();
     if (!skel) return;
     VIEWPORT_WORKER.postMessage({ type: "fitCamera", data: skel });
+    if (isPlayback) return;
 
     // Refine over 2s — each new skeleton frame recomputes the target so the
     // camera smoothly converges as the skeleton settles.
@@ -272,7 +277,7 @@ export function ThreeJsCanvas() {
         VIEWPORT_WORKER.postMessage({ type: "fitCamera", data: latest });
       }
     }, 150);
-  }, [getLatestSkeleton]);
+  }, [isPlayback, getLatestSkeleton]);
 
   const handleReset = useCallback(() => {
     VIEWPORT_WORKER.postMessage({ type: "resetCamera" });

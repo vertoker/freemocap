@@ -32,6 +32,7 @@ interface PlaybackControlsProps {
     availableSources?: Record<string, { available: boolean; valid: boolean }> | null;
     selectedSource?: string | null;
     onSourceChange?: (source: string) => void;
+    isProcessing?: boolean;
 }
 
 const PLAYBACK_RATES = [0.1, 0.25, 0.5, 1, 1.5, 2, 4, 8];
@@ -74,6 +75,7 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
     availableSources,
     selectedSource,
     onSourceChange,
+    isProcessing,
 }) => {
     const { t } = useTranslation();
 
@@ -141,9 +143,9 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
         return () => document.removeEventListener("mousedown", handleClick);
     }, [settingsOpen, speedDropdownOpen]);
 
-    const validSources = availableSources && selectedSource && onSourceChange
-        ? Object.entries(availableSources).filter(([, s]) => s.available && s.valid).map(([key]) => key)
-        : [];
+    const annotated = availableSources?.annotated;
+    const synchronized = availableSources?.synchronized;
+    const hasTrackingPoints = annotated?.available && annotated.valid;
 
     return (
         <div className="playback-controls bg-dark br-2 flex flex-row flex-wrap row-reverse justify-center gap-2 p-2 m-1 mt-0">
@@ -289,19 +291,22 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
                     />
                 </div>
 
-                {/* Source Switcher (freemocap-only) */}
-                {validSources.length >= 2 && selectedSource && onSourceChange && (
-                    <div className="flex bg-middark br-2 flex-row p-1 gap-1">
-                        {["annotated", "synchronized"].map((src) => (
-                            <button
-                                key={src}
-                                className={`button sm br-1 ${selectedSource === src ? "selected" : ""}`}
-                                onClick={() => onSourceChange(src)}
-                                style={{textTransform: "capitalize", fontSize: "0.7rem"}}
-                            >
-                                {src}
+                {availableSources && selectedSource && onSourceChange && (
+                    <div className="flex bg-middark br-2 flex-row items-center p-1 gap-1" role="group" aria-label="Tracking points">
+                        {synchronized?.available && (
+                            <button className={`button sm br-1 ${selectedSource === "synchronized" ? "selected" : ""}`}
+                                    aria-pressed={selectedSource === "synchronized"}
+                                    onClick={() => onSourceChange("synchronized")}>
+                                Original
                             </button>
-                        ))}
+                        )}
+                        <button className={`button sm br-1 ${selectedSource === "annotated" ? "selected" : ""}`}
+                                aria-pressed={selectedSource === "annotated"}
+                                disabled={!hasTrackingPoints}
+                                title={hasTrackingPoints ? "Show the saved 2D tracking points" : "Tracking points are available after processing the recording"}
+                                onClick={() => onSourceChange("annotated")}>
+                            {isProcessing && !hasTrackingPoints ? "Processing points…" : "Tracking points"}
+                        </button>
                     </div>
                 )}
 

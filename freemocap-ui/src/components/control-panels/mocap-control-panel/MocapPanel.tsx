@@ -1,11 +1,10 @@
-import React, {useCallback, useEffect, useMemo, useState} from "react";
+import React, {useCallback, useMemo, useState} from "react";
 import {useMocap} from "@/hooks/useMocap";
 import {useCalibration} from "@/hooks/useCalibration";
 import {useDirectoryWatcher} from "@/hooks/useDirectoryWatcher";
 import {useElectronIPC} from "@/services";
 import {CalibrationTomlPicker} from "@/components/common/CalibrationTomlPicker";
 import {RealtimePipelineConfigTree} from "@/components/control-panels/realtime-panel/RealtimePipelineConfigTree";
-import {useServer} from "@/services/server/ServerContextProvider";
 import {CollapsibleSidebarSection} from "@/components/common/CollapsibleSidebarSection";
 import {BlenderSection} from "@/components/control-panels/mocap-control-panel/BlenderSection";
 import {RecordingStatusPanel} from "@/components/common/RecordingStatusPanel";
@@ -15,7 +14,6 @@ import {useAppSelector} from "@/store";
 import IconButton from "@/components/ui-components/IconButton";
 
 export const MocapPanel: React.FC = () => {
-    const {setOverlayVisibility} = useServer();
     const [localError, setLocalError] = useState<string | null>(null);
     const {api, isElectron} = useElectronIPC();
 
@@ -73,10 +71,6 @@ export const MocapPanel: React.FC = () => {
     // Pipeline stage toggles (local state — posthoc pipeline stages)
     const [charucoEnabled, setCharucoEnabled] = useState(true);
     const [skeletonEnabled, setSkeletonEnabled] = useState(true);
-
-    useEffect(() => {
-        setOverlayVisibility(charucoEnabled, skeletonEnabled);
-    }, [charucoEnabled, skeletonEnabled, setOverlayVisibility]);
 
     const [triangulateEnabled, setTriangulateEnabled] = useState(true);
     const [filterEnabled, setFilterEnabled] = useState(true);
