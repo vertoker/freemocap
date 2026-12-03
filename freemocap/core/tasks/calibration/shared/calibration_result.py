@@ -123,11 +123,14 @@ class CalibrationResult(BaseModel, TomlMixin):
         if not path.is_file():
             raise FileNotFoundError(f"Calibration file not found: {path}")
 
-        toml_data = toml.load(path)
-        metadata = toml_data.pop("metadata", {})
+        return cls.from_anipose_data(toml.load(path))
+
+    @classmethod
+    def from_anipose_data(cls, toml_data: dict) -> "CalibrationResult":
+        metadata = toml_data.get("metadata", {})
 
         cameras: list[CameraModel] = []
-        for key in sorted(toml_data.keys()):
+        for key in sorted(set(toml_data) - {"metadata"}):
             d = toml_data[key]
             if "name" not in d:
                 raise ValueError(f"TOML key '{key}' missing 'name' field")
@@ -180,7 +183,7 @@ class CalibrationResult(BaseModel, TomlMixin):
             )
 
         if len(cameras) == 0:
-            raise ValueError(f"No cameras found in {path}")
+            raise ValueError("Calibration contains no cameras")
 
         import cv2 as _cv2
         board_meta = metadata.get("board", {})
@@ -198,10 +201,14 @@ class CalibrationResult(BaseModel, TomlMixin):
                 (board_meta.get("marker_bits", 4), board_meta.get("dict_size", 250)),
                 _cv2.aruco.DICT_4X4_250,
             )
+        square_length = float(board_meta.get("square_length_mm", 1.0))
+        marker_length = board_meta.get("marker_length_mm")
+        marker_ratio = float(marker_length) / square_length if marker_length is not None and square_length > 0 else 0.8
         board = CharucoBoardDefinition(
             squares_x=board_meta.get("squares_x", 7),
             squares_y=board_meta.get("squares_y", 5),
-            square_length_mm=board_meta.get("square_length_mm", 1.0),
+            square_length_mm=square_length,
+            marker_length_ratio=board_meta.get("marker_length_ratio", marker_ratio),
             aruco_dictionary_enum=aruco_dict_enum,
         )
 

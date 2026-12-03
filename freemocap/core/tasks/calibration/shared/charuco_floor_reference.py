@@ -19,6 +19,7 @@ class FloorReference(CharucoCornersObservation):
 
 def estimate_floor_from_reference(
     *, cameras: list[CameraModel], board: CharucoBoardDefinition, reference: FloorReference,
+    distortion: np.ndarray | None = None,
 ) -> GroundPlaneResult:
     if reference.board != board:
         raise ValueError('Floor reference was captured with a different ChArUco board definition')
@@ -35,7 +36,9 @@ def estimate_floor_from_reference(
             or np.any(image_points >= camera.image_size)
             or np.linalg.matrix_rank(image_points - image_points.mean(axis=0)) < 2):
         raise ValueError('Floor reference has invalid image points')
-    matrix, distortion = camera.intrinsics.to_camera_matrix(), camera.intrinsics.to_dist_coeffs_5()
+    matrix = camera.intrinsics.to_camera_matrix()
+    if distortion is None:
+        distortion = camera.intrinsics.to_dist_coeffs_5()
     ok, rvec, tvec = cv2.solvePnP(object_points, image_points, matrix, distortion, flags=cv2.SOLVEPNP_IPPE)
     if not ok or not np.isfinite(rvec).all() or not np.isfinite(tvec).all():
         raise ValueError('Could not estimate the floor board pose')

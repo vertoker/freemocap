@@ -79,6 +79,8 @@ class ServerUrls {
             // Calibration endpoints
             calibrationStartRecording: `${baseUrl}/freemocap/calibration/recording/start`,
             calibrationStopRecording: `${baseUrl}/freemocap/calibration/recording/stop`,
+            calibrationPreviewFloor: `${baseUrl}/freemocap/calibration/floor/preview`,
+            calibrationApplyFloor: `${baseUrl}/freemocap/calibration/floor/apply`,
             calibrateRecording: `${baseUrl}/freemocap/calibration/recording/calibrate`,
             calibrationPyceresAvailability: `${baseUrl}/freemocap/calibration/solver-methods/pyceres-availability`,
 

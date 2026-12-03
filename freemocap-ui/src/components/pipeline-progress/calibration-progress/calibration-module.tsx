@@ -1,4 +1,5 @@
 import {CalibrationCoverage} from './calibration-coverage';
+import {CalibrationFloorControl} from './calibration-floor-control';
 import React, { useCallback, useMemo, useState, useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import SubactionHeader from "@/components/ui-components/SubactionHeader";
@@ -477,6 +478,10 @@ const CalibrationModule = ({
             tooltipPosition="pos-left"
           />
         </div>
+        {isElectron && appMode === 'streaming' && loadedCalibration?.path && (
+          <CalibrationFloorControl calibrationPath={loadedCalibration.path} board={config.charucoBoard}
+            hasCalibratedCamera={loadedCalibration.cameras.some(camera => connectedCameraIds.includes(camera.id))} />
+        )}
       </div>
       </>
     );

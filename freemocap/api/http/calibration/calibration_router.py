@@ -1,17 +1,25 @@
+import asyncio
 import importlib.util
 import json
 import logging
+import time
 from copy import deepcopy
 from pathlib import Path
 
+import cv2
+import toml
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
 from skellycam.core.recorders.videos.parse_video_filename import VIDEO_EXTENSIONS
 from skellycam.core.recorders.videos.recording_info import RecordingInfo
+from skellytracker.core.detectors.keypoint_detectors.charuco import CharucoBoardDefinition
 
 from freemocap.app.freemocap_application import get_freemocap_app
 from freemocap.core.tasks.calibration.calibration_task_config import PosthocCalibrationPipelineConfig
+from freemocap.core.tasks.calibration.shared.calibration_paths import get_last_successful_calibration_toml_path
+from freemocap.core.tasks.calibration.shared.calibration_result import CalibrationResult
 from freemocap.core.tasks.calibration.shared.charuco_floor_reference import FloorReference, FLOOR_REFERENCE_FILENAME
+from freemocap.core.tasks.calibration.shared.live_floor_alignment import find_live_floor, save_live_floor
 from freemocap.pubsub.pubsub_topics import (
     CalibrationRecordingStateMessage,
     CalibrationRecordingStateTopic,
@@ -96,6 +104,11 @@ class PyceresAvailabilityResponse(BaseModel):
     message: str | None = None
 
 
+class LiveFloorRequest(BaseModel):
+    calibration_path: str
+    fallback_board: CharucoBoardDefinition = Field(default_factory=CharucoBoardDefinition.create_letter_size_5x3)
+
+
 # ==================== Helpers ====================
 
 
@@ -136,6 +149,89 @@ def _reject_if_recording_directory_not_empty(recording_info: RecordingInfo) -> N
 
 
 # ==================== Endpoints ====================
+
+
+async def _live_floor(request: LiveFloorRequest, *, apply: bool) -> dict:
+    app = get_freemocap_app()
+    groups = list(app.camera_group_manager.camera_groups.values())
+    source = Path(request.calibration_path).expanduser().resolve()
+    if source.suffix.lower() != '.toml' or not source.is_file():
+        raise HTTPException(404, 'The selected calibration TOML could not be found.')
+    try:
+        source_bytes = source.read_bytes()
+        data = toml.loads(source_bytes.decode('utf-8-sig'))
+        metadata = data.setdefault('metadata', {})
+        board = metadata.get('board', {})
+        if not {'squares_x', 'squares_y', 'square_length_mm'} <= board.keys():
+            metadata['board'] = {**request.fallback_board.model_dump(round_trip=True), **board}
+        calibration = CalibrationResult.from_anipose_data(data)
+    except (OSError, ValueError, TypeError, KeyError, cv2.error) as error:
+        raise HTTPException(422, f'Could not read the selected calibration: {error}') from error
+
+    frames = {}
+    for group in groups:
+        state = group.to_state()
+        if state.recording_in_progress:
+            raise HTTPException(409, 'Set the floor when the cameras are idle.')
+        if not state.alive or state.paused:
+            continue
+        try:
+            latest = group.get_latest_frames() or {}
+        except (ValueError, IndexError):
+            continue
+        # SkellyCam reuses these buffers for the video preview on this event loop.
+        for camera_id in calibration.camera_ids:
+            frame = latest.get(camera_id)
+            if frame is not None and 0 <= time.perf_counter_ns() - int(
+                frame.frame_metadata.timestamps.post_frame_grab_ns[0]
+            ) <= 1_000_000_000:
+                frames[camera_id] = frame.copy()
+
+    camera_tables = {table.get('id', table['name']): table for key, table in data.items() if key != 'metadata'}
+    try:
+        detection = await asyncio.to_thread(find_live_floor, calibration, camera_tables, frames)
+    except (ValueError, cv2.error) as error:
+        raise HTTPException(422, f'Could not detect the ChArUco board: {error}') from error
+    if not apply:
+        return {'camera_id': detection[0].camera_name if detection else None}
+    if detection is None:
+        raise HTTPException(409, 'No calibrated camera has a fresh view of the complete board.')
+    if any(group.to_state().recording_in_progress for group in app.camera_group_manager.camera_groups.values()):
+        raise HTTPException(409, 'Set the floor when the cameras are idle.')
+
+    reference, ground = detection
+    active = get_last_successful_calibration_toml_path().resolve()
+    try:
+        if source.read_bytes() != source_bytes:
+            raise HTTPException(409, 'The calibration changed. Check the board again and retry.')
+        saved, original = save_live_floor(source=source, active=active, source_bytes=source_bytes, data=data,
+                                          camera_tables=camera_tables, calibration=calibration,
+                                          reference=reference, ground=ground)
+    except OSError as error:
+        raise HTTPException(500, f'Could not save the floor calibration: {error}') from error
+
+    manager = app.realtime_pipeline_manager
+    for pipeline in manager.pipelines.values():
+        config = pipeline.config
+        aggregator = config.aggregator_config
+        configured_path = aggregator.calibration_toml_path
+        if configured_path and Path(configured_path).resolve() == source and source != active:
+            manager.update_pipeline_config(pipeline_id=pipeline.id, new_config=config.model_copy(update={
+                'aggregator_config': aggregator.model_copy(update={'calibration_toml_path': str(active)}),
+            }))
+
+    return {'calibration_path': str(active), 'saved_path': str(saved), 'original_path': str(original),
+            'camera_id': reference.camera_name}
+
+
+@calibration_router.post('/floor/preview')
+async def preview_live_floor(request: LiveFloorRequest) -> dict:
+    return await _live_floor(request, apply=False)
+
+
+@calibration_router.post('/floor/apply')
+async def apply_live_floor(request: LiveFloorRequest) -> dict:
+    return await _live_floor(request, apply=True)
 
 
 @calibration_router.post("/recording/start")
