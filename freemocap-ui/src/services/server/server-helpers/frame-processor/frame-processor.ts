@@ -4,18 +4,10 @@
 // decodes JPEG→ImageBitmap off the main thread, returning RAW bitmaps. Overlay
 // compositing happens downstream in the per-camera canvas workers.
 
-export interface FrameData {
-    cameraId: string;
-    cameraIndex: number;
-    frameNumber: number;
-    width: number;
-    height: number;
-    colorChannels: number;
-    pixelBuffer: ArrayBuffer;
-}
+import type {ParsedFrame} from './binary-frame-parser';
 
 export interface ProcessedFrameResult {
-    frames: FrameData[];
+    frames: ParsedFrame[];
     cameraIds: Set<string>;
     frameNumbers: Set<number>;
 }
@@ -24,15 +16,7 @@ export interface ProcessedFrameResult {
 interface DecodeResultMessage {
     type: 'result';
     requestId: number;
-    frameData: Array<{
-        cameraId: string;
-        cameraIndex: number;
-        frameNumber: number;
-        width: number;
-        height: number;
-        colorChannels: number;
-    }>;
-    pixelBuffers: ArrayBuffer[];
+    frames: ParsedFrame[];
 }
 
 /** Error response from worker → main thread. */
@@ -83,7 +67,10 @@ export class FrameProcessor {
     private handleWorkerMessage(msg: DecodeWorkerMessage): void {
         const pending = this.pendingRequests.get(msg.requestId);
         if (!pending) {
-            throw new Error(`Received response for unknown request ${msg.requestId}`);
+            if (msg.type === 'result') {
+                for (const frame of msg.frames) frame.bitmap.close();
+            }
+            return;
         }
         this.pendingRequests.delete(msg.requestId);
 
@@ -92,17 +79,7 @@ export class FrameProcessor {
             return;
         }
 
-        // Reassemble FrameData by zipping metadata + pixel buffers
-        const frames: FrameData[] = msg.frameData.map((meta, i) => ({
-            cameraId: meta.cameraId,
-            cameraIndex: meta.cameraIndex,
-            frameNumber: meta.frameNumber,
-            width: meta.width,
-            height: meta.height,
-            colorChannels: meta.colorChannels,
-            pixelBuffer: msg.pixelBuffers[i],
-        }));
-
+        const {frames} = msg;
         const cameraIds = new Set<string>();
         const frameNumbers = new Set<number>();
 

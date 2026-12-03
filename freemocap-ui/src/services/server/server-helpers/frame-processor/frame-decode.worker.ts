@@ -34,19 +34,9 @@ async function handleDecode(payload: ArrayBuffer, requestId: number): Promise<vo
             throw new Error("No valid frames found in payload");
         }
 
-        const frameData = frames.map((f) => ({
-            cameraId: f.cameraId,
-            cameraIndex: f.cameraIndex,
-            frameNumber: f.frameNumber,
-            width: f.width,
-            height: f.height,
-            colorChannels: f.colorChannels,
-        }));
-        const pixelBuffers = frames.map((f) => f.pixelBuffer);
-
         workerScope.postMessage(
-            { type: "result", requestId, frameData, pixelBuffers },
-            pixelBuffers,
+            { type: "result", requestId, frames },
+            frames.map(frame => frame.bitmap),
         );
     } catch (error) {
         workerScope.postMessage({

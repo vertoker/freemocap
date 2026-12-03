@@ -77,14 +77,11 @@ export class CanvasManager {
 
     /**
      * Send a frame to a worker. Creates the worker if it doesn't exist yet.
-     * Transfers the raw pixel buffer (ArrayBuffer) — ImageBitmap creation
-     * happens in the per-camera worker so GPU uploads are independent.
+     * Transfers ownership of the decoded bitmap to the camera worker.
      */
     public sendFrameToWorker(
         cameraId: string,
-        pixelBuffer: ArrayBuffer,
-        width: number,
-        height: number,
+        bitmap: ImageBitmap,
     ): boolean {
         const workerInfo = this.workers.get(cameraId);
 
@@ -93,21 +90,23 @@ export class CanvasManager {
             if (pendingCanvas) {
                 console.log(`Worker not ready for ${cameraId}, attempting to create from pending canvas`);
                 if (this.setCanvasForCamera(cameraId, pendingCanvas)) {
-                    return this.sendFrameToWorker(cameraId, pixelBuffer, width, height);
+                    return this.sendFrameToWorker(cameraId, bitmap);
                 }
             }
 
+            bitmap.close();
             console.warn(`No initialized worker for camera ${cameraId}, dropping frame`);
             return false;
         }
 
         try {
             workerInfo.worker.postMessage(
-                { type: 'frame', pixelBuffer, width, height },
-                [pixelBuffer],
+                { type: 'frame', bitmap },
+                [bitmap],
             );
             return true;
         } catch (error) {
+            bitmap.close();
             console.error(`Failed to send frame to worker ${cameraId}:`, error);
             this.recordWorkerError(cameraId);
             return false;

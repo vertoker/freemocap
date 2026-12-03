@@ -93,10 +93,8 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
     const bodyKinematicsSubscribersRef = useRef<Set<(bk: BodyKinematics | null) => void>>(new Set());
 
     // Holds the latest binary payload received from the WebSocket.
-    const pendingPayloadRef = useRef<ArrayBuffer | null>(null);
     const pendingJsonPayloadRef = useRef<FrontendPayloadMessage | null>(null);
     const pendingKeypointsRef = useRef<ArrayBuffer | null>(null);
-    const processingFrameRef = useRef<boolean>(false);
     const frameLoopRef = useRef<number | null>(null);
 
     // Cached sorted camera IDs from the last frame
@@ -138,6 +136,8 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
     useEffect(() => {
         const ws = wsConnectionRef.current;
         if (!ws) return;
+        let pendingFrame: ArrayBuffer | null = null;
+        let processingFrame = false;
 
         const handleStateChange = (newState: ConnectionState): void => {
             const connected = newState === ConnectionState.CONNECTED;
@@ -149,8 +149,7 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
                 canvasManagerRef.current?.terminateAllWorkers();
                 frameProcessorRef.current?.reset();
                 serverFpsRef.current = null;
-                processingFrameRef.current = false;
-                pendingPayloadRef.current = null;
+                pendingFrame = null;
                 pendingJsonPayloadRef.current = null;
                 pendingKeypointsRef.current = null;
                 lastCameraIdsRef.current = [];
@@ -204,12 +203,12 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
             }
 
             for (const frameData of frames) {
-                canvasManagerRef.current?.sendFrameToWorker(
-                    frameData.cameraId,
-                    frameData.pixelBuffer,
-                    frameData.width,
-                    frameData.height,
-                );
+                const canvasManager = canvasManagerRef.current;
+                if (canvasManager) {
+                    canvasManager.sendFrameToWorker(frameData.cameraId, frameData.bitmap);
+                } else {
+                    frameData.bitmap.close();
+                }
             }
 
             const now = performance.now();
@@ -309,7 +308,25 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
             }
         };
 
-        let decodeStartTime = 0;
+        const decodeNextFrame = (): void => {
+            if (processingFrame || pendingFrame === null) return;
+            const payload = pendingFrame;
+            pendingFrame = null;
+            processingFrame = true;
+            const decodeStartTime = performance.now();
+            frameProcessorRef.current!.processFramePayload(payload)
+                .then(result => {
+                    const decodeMs = performance.now() - decodeStartTime;
+                    if (decodeMs > 100) console.warn(`decode spike: ${decodeMs.toFixed(1)}ms`);
+                    dispatchFrames(result);
+                })
+                .catch(err => console.error('Error processing frame:', err))
+                .finally(() => {
+                    processingFrame = false;
+                    decodeNextFrame();
+                });
+        };
+
         const processFrameLoop = (): void => {
             if (pendingJsonPayloadRef.current !== null) {
                 const jsonPayload = pendingJsonPayloadRef.current;
@@ -325,21 +342,6 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
                 } catch (err) {
                     console.error('Error parsing binary keypoints message:', err);
                 }
-            }
-
-            if (!processingFrameRef.current && pendingPayloadRef.current !== null) {
-                const payload = pendingPayloadRef.current;
-                pendingPayloadRef.current = null;
-                processingFrameRef.current = true;
-                decodeStartTime = performance.now();
-                frameProcessorRef.current!.processFramePayload(payload)
-                    .then(result => {
-                        const decodeMs = performance.now() - decodeStartTime;
-                        if (decodeMs > 100) console.warn(`decode spike: ${decodeMs.toFixed(1)}ms`);
-                        dispatchFrames(result);
-                    })
-                    .catch(err => console.error('Error processing frame:', err))
-                    .finally(() => { processingFrameRef.current = false; });
             }
 
             frameLoopRef.current = requestAnimationFrame(processFrameLoop);
@@ -360,7 +362,8 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
                             displayImageSizes: canvasManagerRef.current?.getDisplaySizes(),
                         });
                     }
-                    pendingPayloadRef.current = event.data;
+                    pendingFrame = event.data;
+                    decodeNextFrame();
                 }
             }
             else if (typeof event.data === 'string') {
@@ -492,6 +495,7 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
         ws.on('message', handleMessage);
 
         return () => {
+            pendingFrame = null;
             ws.off('state-change', handleStateChange);
             ws.off('message', handleMessage);
             ws.disconnect();

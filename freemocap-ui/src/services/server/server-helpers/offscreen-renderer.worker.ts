@@ -32,7 +32,7 @@ let charucoEnabled = true;
 let skeletonEnabled = true;
 
 interface InitMessage { type: "init"; canvas: OffscreenCanvas; }
-interface FrameMessage { type: "frame"; pixelBuffer: ArrayBuffer; width: number; height: number; }
+interface FrameMessage { type: "frame"; bitmap: ImageBitmap; }
 interface OverlaysMessage {
     type: "overlays";
     charuco: CharucoObservation | null;
@@ -55,7 +55,7 @@ self.addEventListener("message", (event: MessageEvent) => {
             workerScope.postMessage({ type: "initialized" });
             break;
         case "frame":
-            handleFrame(msg.pixelBuffer, msg.width, msg.height);
+            handleFrame(msg.bitmap);
             break;
         case "overlays":
             // null means "no update this message" (not "clear") — staleness evicts.
@@ -75,11 +75,7 @@ self.addEventListener("message", (event: MessageEvent) => {
     }
 });
 
-function handleFrame(pixelBuffer: ArrayBuffer, width: number, height: number): void {
-    if (!pixelBuffer || pixelBuffer.byteLength <= 0 || width <= 0 || height <= 0) {
-        return;
-    }
-
+function handleFrame(bitmap: ImageBitmap): void {
     const overlayFresh = performance.now() - lastOverlayTime <= OVERLAY_STALE_MS;
     if (!overlayFresh) {
         latestCharuco = null;
@@ -88,30 +84,16 @@ function handleFrame(pixelBuffer: ArrayBuffer, width: number, height: number): v
     const charucoObs = charucoEnabled && overlayFresh ? latestCharuco : null;
     const skeletonObs = skeletonEnabled && overlayFresh ? latestSkeleton : null;
 
-    // Create ImageBitmap from raw pixels — this is the GPU upload step,
-    // happening independently in each per-camera worker instead of batched
-    // in the decode worker's Promise.all. Frame-dropping (setPending) means
-    // stale pixel buffers are discarded before ever touching the GPU.
-    const imageData = new ImageData(
-        new Uint8ClampedArray(pixelBuffer),
-        width,
-        height,
-    );
-    createImageBitmap(imageData).then((rawBitmap) => {
-        if (charucoObs || skeletonObs) {
-            overlayManager
-                .processFrame("", rawBitmap, charucoObs, skeletonObs)
-                .then((composite) => setPending(composite))
-                .catch((err) => {
-                    rawBitmap.close();
-                    console.error("Overlay composite error", err);
-                });
-        } else {
-            setPending(rawBitmap);
-        }
-    }).catch((err) => {
-        console.error("createImageBitmap error in camera worker", err);
-    });
+    if (charucoObs || skeletonObs) {
+        overlayManager.processFrame("", bitmap, charucoObs, skeletonObs)
+            .then(setPending)
+            .catch((err) => {
+                bitmap.close();
+                console.error("Overlay composite error", err);
+            });
+    } else {
+        setPending(bitmap);
+    }
 }
 
 function setPending(bitmap: ImageBitmap): void {
