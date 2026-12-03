@@ -8,7 +8,6 @@ published through the pubsub system.
 Calibration or Kinematic reconstructions-specific orchestration (start/stop recording, triggering posthoc
 calibration) is NOT here — it belongs in the PipelineManager or route handlers.
 """
-import asyncio
 import logging
 import multiprocessing
 import multiprocessing.synchronize
@@ -32,9 +31,9 @@ from freemocap.core.pipeline.realtime.charuco_recorder_node import CharucoRecord
 from freemocap.core.pipeline.realtime.realtime_skeleton_inference_node import (
     RealtimeSkeletonInferenceNode,
 )
-from freemocap.core.types.type_overloads import PipelineIdString, TopicSubscriptionQueue, FrameNumberInt
+from freemocap.core.types.type_overloads import PipelineIdString, TopicSubscriptionQueue
 from freemocap.core.viz.frontend_keypoints_serializer import build_keypoints_payload
-from freemocap.core.viz.frontend_payload import FrontendPayload, FrontendImagePacket
+from freemocap.core.viz.frontend_payload import FrontendPayload, FrontendTrackingPacket
 from freemocap.pubsub.pubsub_manager import PubSubTopicManager
 from freemocap.pubsub.pubsub_topics import (
     AggregationNodeOutputTopic,
@@ -66,7 +65,6 @@ class RealtimePipeline:
     skeleton_inference_node: RealtimeSkeletonInferenceNode | None
     charuco_recorder_node: CharucoRecorderNode | None
     aggregation_output_subscription: TopicSubscriptionQueue
-    result_ready_event: multiprocessing.synchronize.Event
     result_consumed_event: multiprocessing.synchronize.Event
     ipc: PipelineIPC
     pubsub: PubSubTopicManager
@@ -180,14 +178,8 @@ class RealtimePipeline:
                     worker_registry=worker_registry,
                 )
 
-            # Backpressure events between the aggregator and the websocket consumer.
-            # The aggregator processes one frame, publishes the result, clears
-            # `result_consumed_event`, and sets `result_ready_event`. The consumer
-            # waits on `result_ready_event`, grabs the result, then flips the events
-            # in the opposite order — releasing the aggregator to start the next
-            # frame. Initial state: nothing is ready, but the slot is "consumed"
-            # (free), so the aggregator can produce its first frame immediately.
-            result_ready_event = multiprocessing.Event()
+            # The aggregator can request a new frame when the tracking consumer has
+            # drained its results. The slot starts empty so processing can begin.
             result_consumed_event = multiprocessing.Event()
             result_consumed_event.set()
 
@@ -203,7 +195,6 @@ class RealtimePipeline:
                 config=pipeline_config,
                 ipc=ipc,
                 pubsub=pubsub,
-                result_ready_event=result_ready_event,
                 result_consumed_event=result_consumed_event,
                 skeleton_fitter_reset_sub=skeleton_fitter_reset_sub,
             )
@@ -221,7 +212,6 @@ class RealtimePipeline:
                 skeleton_inference_node=skeleton_inference_node,
                 charuco_recorder_node=charuco_recorder_node,
                 aggregation_output_subscription=aggregation_output_subscription,
-                result_ready_event=result_ready_event,
                 result_consumed_event=result_consumed_event,
                 ipc=ipc,
                 pubsub=pubsub,
@@ -425,37 +415,8 @@ class RealtimePipeline:
             requested_configs=camera_configs,
         )
 
-    async def wait_for_result_ready(self, timeout: float) -> bool:
-        """Block (off the event loop) until the aggregator has a result ready.
-
-        Returns True if a result became available within `timeout`, False on
-        timeout. Used by the websocket relay to avoid spinning on a polling
-        loop while the aggregator is processing the next frame.
-        """
-        return await asyncio.to_thread(self.result_ready_event.wait, timeout)
-
-    def get_latest_frontend_payload(
-        self,
-        if_newer_than: FrameNumberInt,
-        display_image_sizes: dict[str, dict[str, float]] | None = None,
-    ) -> FrontendImagePacket | None:
+    def get_latest_tracking_payload(self) -> FrontendTrackingPacket | None:
         if not self.alive:
-            if self.camera_group.alive:
-                result = self.camera_group.get_latest_frontend_payload(
-                    if_newer_than=if_newer_than,
-                    display_image_sizes=display_image_sizes,
-                )
-                if result is not None:
-                    frame_number, mf_timestamp, frames_bytearray = result
-                    return FrontendImagePacket(
-                        images_bytearray=frames_bytearray,
-                        multiframe_timestamp=mf_timestamp,
-
-                        frontend_payload=FrontendPayload(
-                            frame_number=frame_number,
-                            camera_group_id=self.camera_group.id,
-                        ),
-                    )
             return None
 
         aggregation_output: AggregationNodeOutputMessage | None = None
@@ -468,53 +429,34 @@ class RealtimePipeline:
         if aggregation_output is None:
             return None
 
-        # Flip the backpressure events: clear "ready" (we just took it) and
-        # set "consumed" (the aggregator can now process the next frame).
-        # The aggregator should already be idling on the consumed-gate, so
-        # this signal is what kicks off the next pass — in parallel with
-        # the websocket sending this packet to the frontend.
-        self.result_ready_event.clear()
+        # Release the aggregator while these results are serialized and sent.
         self.result_consumed_event.set()
 
-        payload = self.camera_group.get_frontend_payload_by_frame_number(
-            frame_number=aggregation_output.frame_number,
-            display_image_sizes=display_image_sizes,
-        )
-        if payload is not None:
-            frames_bytearray, mf_timestamp = payload
-            detector_type = aggregation_output.pipeline_config.camera_node_config.detector_type
-            if detector_type == "mediapipe":
-                # Mediapipe keypoints use body.{point} naming (stage-prefixed). Embed names
-                # in both the KEYPOINTS_3D block and a SKELETON_3D block so ConnectionRenderer
-                # can draw connections using the mediapipe_wholebody schema. No rigidified
-                # skeleton is available for mediapipe, so raw keypoints serve as the skeleton.
-                keypoints_binary_payload = build_keypoints_payload(
-                    frame_number=aggregation_output.frame_number,
-                    tracker_id=MEDIAPIPE_WHOLEBODY_DEFINITION.name,
-                    point_names=list(aggregation_output.keypoints_arrays.keys()),
-                    keypoints_arrays=aggregation_output.keypoints_arrays,
-                    skeleton_arrays=aggregation_output.keypoints_arrays,
-                    embed_keypoint_names=True,
-                )
-            else:
-                # The rigidified skeleton covers body + hands but not face.
-                # Merge raw face keypoints from keypoints_arrays so the frontend's
-                # SKELETON_3D block includes face points and can draw face connections.
-                rtm_skeleton = dict(aggregation_output.skeleton) if aggregation_output.skeleton else {}
-                for name, coords in aggregation_output.keypoints_arrays.items():
-                    if name.startswith("face_"):
-                        rtm_skeleton[name] = coords
-                keypoints_binary_payload = build_keypoints_payload(
-                    frame_number=aggregation_output.frame_number,
-                    tracker_id=RTMPOSE_WHOLEBODY_DEFINITION.name,
-                    point_names=RTMPOSE_WHOLEBODY_DEFINITION.tracked_points,
-                    keypoints_arrays=aggregation_output.keypoints_arrays,
-                    skeleton_arrays=rtm_skeleton,
-                )
-            return FrontendImagePacket(
-                images_bytearray=frames_bytearray,
-                multiframe_timestamp=mf_timestamp,
-                frontend_payload=FrontendPayload.from_aggregation_output(aggregation_output),
-                keypoints_binary_payload=keypoints_binary_payload,
+        detector_type = aggregation_output.pipeline_config.camera_node_config.detector_type
+        if detector_type == "mediapipe":
+            # Embed stage-prefixed names and use raw keypoints for the MediaPipe skeleton.
+            keypoints_binary_payload = build_keypoints_payload(
+                frame_number=aggregation_output.frame_number,
+                tracker_id=MEDIAPIPE_WHOLEBODY_DEFINITION.name,
+                point_names=list(aggregation_output.keypoints_arrays.keys()),
+                keypoints_arrays=aggregation_output.keypoints_arrays,
+                skeleton_arrays=aggregation_output.keypoints_arrays,
+                embed_keypoint_names=True,
             )
-        return None
+        else:
+            # The rigidified skeleton covers body and hands. Add raw face points.
+            rtm_skeleton = dict(aggregation_output.skeleton) if aggregation_output.skeleton else {}
+            for name, coords in aggregation_output.keypoints_arrays.items():
+                if name.startswith("face_"):
+                    rtm_skeleton[name] = coords
+            keypoints_binary_payload = build_keypoints_payload(
+                frame_number=aggregation_output.frame_number,
+                tracker_id=RTMPOSE_WHOLEBODY_DEFINITION.name,
+                point_names=RTMPOSE_WHOLEBODY_DEFINITION.tracked_points,
+                keypoints_arrays=aggregation_output.keypoints_arrays,
+                skeleton_arrays=rtm_skeleton,
+            )
+        return FrontendTrackingPacket(
+            frontend_payload=FrontendPayload.from_aggregation_output(aggregation_output),
+            keypoints_binary_payload=keypoints_binary_payload,
+        )

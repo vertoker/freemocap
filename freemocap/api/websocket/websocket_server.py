@@ -22,7 +22,7 @@ from freemocap.api.websocket.tracker_schema_message import TrackerSchemasMessage
 from freemocap.api.websocket.websocket_message_types import WebsocketMessageType
 from freemocap.app.freemocap_application import FreemocapApplication, get_freemocap_app
 
-from freemocap.utilities.wait_functions import await_10ms
+from freemocap.utilities.wait_functions import await_1ms, await_10ms
 from skellycam.core.types.type_overloads import CameraGroupIdString, FrameNumberInt
 from skellycam.core.recorders.framerate_tracker import FramerateTracker, CurrentFramerate
 
@@ -76,6 +76,8 @@ class WebsocketServer:
         self.ws_tasks: list[asyncio.Task] = []
         self.last_received_frontend_confirmation: FrameNumberInt = -1
         self.last_sent_frame_number: FrameNumberInt = -1
+        self._frame_ack = asyncio.Event()
+        self._last_camera_preview_frames: dict[CameraGroupIdString, FrameNumberInt] = {}
         self._display_image_sizes: dict[CameraGroupIdString, dict[str, float]] | None = None
         self._frontend_framerate_trackers: dict[CameraGroupIdString, FramerateTracker] = {}
 
@@ -217,12 +219,18 @@ class WebsocketServer:
                 for update_message in posthoc_progress:
                     await self._send_msgspec_json(update_message)
 
-                if not self.last_frame_acknowledged():# or True: #JSM - bypassing frame ack check for now
+                # Tracking updates carry their own captured frame number. They can arrive
+                # independently of the preview and do not wait for an image acknowledgment.
+                for tracking_packet in self._app.realtime_pipeline_manager.get_latest_tracking_payloads():
+                    await self._send_msgspec_json(tracking_packet.frontend_payload)
+                    if tracking_packet.keypoints_binary_payload is not None:
+                        async with self._send_lock:
+                            await self.websocket.send_bytes(tracking_packet.keypoints_binary_payload)
+
+                if not self.last_frame_acknowledged():
                     backpressure = self.last_sent_frame_number - self.last_received_frontend_confirmation
                     if backpressure >= BACKPRESSURE_RESET_THRESHOLD:
-                        # Frontend is too far behind. Reset rather than stalling the aggregator
-                        # indefinitely — a stalled aggregator causes camera-node queues to grow
-                        # without bound and eventually OOM the process.
+                        # Recover if the client and server disagree about the last received image.
                         logger.warning(
                             f"Frontend ack lag reached {backpressure} frames "
                             f"(threshold={BACKPRESSURE_RESET_THRESHOLD}) — resetting ack counter"
@@ -230,40 +238,36 @@ class WebsocketServer:
                         self.last_received_frontend_confirmation = self.last_sent_frame_number
                         # Fall through to send the next frame.
                     else:
-                        # Still within tolerable lag — yield and wait for the ack.
-                        await await_10ms()
+                        # Wake as soon as the client receives the image packet.
+                        self._frame_ack.clear()
+                        try:
+                            await asyncio.wait_for(self._frame_ack.wait(), timeout=0.01)
+                        except TimeoutError:
+                            pass
                         if backpressure > BACKPRESSURE_WARNING_THRESHOLD and backpressure % BACKPRESSURE_WARNING_THRESHOLD == 0:
                             logger.trace(f"Backpressure: {backpressure} frames unacknowledged")
                         continue
 
-                # Ack received — block (off the event loop) until the
-                # aggregator signals a processed frame is ready, then pull
-                # and send immediately
-                await self._app.wait_for_realtime_result(timeout=0.5)
-
                 try:
                     packets, progress_updates = self._app.get_latest_frontend_payloads(
-                        if_newer_than=int(self.last_sent_frame_number),
                         display_image_sizes=self._display_image_sizes,
+                        last_camera_preview_frames=self._last_camera_preview_frames,
                     )
                 except IndexError:
                     logger.warning("Ring buffer overwrite — resetting to latest frame")
                     self.last_sent_frame_number = -1
+                    self._last_camera_preview_frames.clear()
                     continue
 
                 for packet in packets:
                     if packet.frontend_payload is not None:
                         await self._send_msgspec_json(packet.frontend_payload)
 
-                    if packet.keypoints_binary_payload is not None:
-                        async with self._send_lock:
-                            await self.websocket.send_bytes(packet.keypoints_binary_payload)
-
-                    if packet.images_bytearray is not None:
-                        async with self._send_lock:
-                            await self.websocket.send_bytes(packet.images_bytearray)
+                    async with self._send_lock:
+                        await self.websocket.send_bytes(packet.images_bytearray)
 
                     self.last_sent_frame_number = packet.frame_number
+                    self._last_camera_preview_frames[packet.camera_group_id] = packet.frame_number
 
                     # Server framerate: computed from frame_number + capture timestamp.
                     # frame_number increments by 1 per actual camera capture,
@@ -307,6 +311,11 @@ class WebsocketServer:
                             server_calc.clear()
                             display_tracker.clear()
                     self._last_framerate_send_time = now
+                if not packets:
+                    if self._app.camera_group_manager.camera_groups:
+                        await await_1ms()
+                    else:
+                        await await_10ms()
         except WebSocketDisconnect:
             logger.api("Client disconnected, ending Frontend Image relay task...")
         except asyncio.CancelledError:
@@ -396,6 +405,7 @@ class WebsocketServer:
                                         } or None
                                     else:
                                         self._display_image_sizes = None
+                                    self._frame_ack.set()
                                 else:
                                     logger.debug(f"Received unhandled JSON message: {list(data.keys())}")
 

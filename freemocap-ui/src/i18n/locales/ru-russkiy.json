@@ -130,6 +130,7 @@
   "closeAllCameras": "Закрыть все камеры",
   "framerate": "Частота кадров",
   "exposure": "Экспозиция",
+  "exposureFramerateWarning": "Эта выдержка может снизить частоту кадров. Для {{fps}} FPS выберите {{limit}} или меньше.",
   "fileLabel": "Файл",
   "timeDelta": "Дельта времени",
   "pathLabel": "Путь",

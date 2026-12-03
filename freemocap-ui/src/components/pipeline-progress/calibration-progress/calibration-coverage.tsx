@@ -50,8 +50,8 @@ export function CalibrationCoverage() {
             </table>
         </div>
         <small>
-            ≥6 corners per camera in the same frame · preview frames {coverage.received}
-            {coverage.skipped > 0 && ` · skipped in preview ${coverage.skipped}`}
+            ≥6 corners per camera in the same frame · tracking frames {coverage.received}
+            {coverage.skipped > 0 && ` · skipped by live tracking ${coverage.skipped}`}
         </small>
     </section>;
 }

@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import ReactDOM from 'react-dom';
+import {useTranslation} from 'react-i18next';
 import {useAppDispatch, useAppSelector} from '@/store';
 import {cameraDesiredConfigUpdated, configCopiedToAll, savedSettingsCleared} from '@/store/slices/cameras/cameras-slice';
 import {camerasConnectOrUpdate} from '@/store/slices/cameras/cameras-thunks';
@@ -42,6 +43,7 @@ const resolutionLabel = (config: CameraConfig): string => {
 };
 
 export const CameraSettingsModal: React.FC<CameraSettingsModalProps> = ({camera, initialPos, onClose}) => {
+    const {t} = useTranslation();
     const dispatch = useAppDispatch();
     const allCameras = useAppSelector(selectCameras);
     const otherCamerasCount = allCameras.length - 1;
@@ -70,6 +72,8 @@ export const CameraSettingsModal: React.FC<CameraSettingsModalProps> = ({camera,
 
     const config = camera.desiredConfig;
     const isManual = config.exposure_mode === 'MANUAL';
+    const targetFps = config.framerate > 0 ? config.framerate : 30;
+    const exposureLimit = Math.floor(-Math.log2(targetFps));
 
     return ReactDOM.createPortal(
         <div
@@ -154,6 +158,11 @@ export const CameraSettingsModal: React.FC<CameraSettingsModalProps> = ({camera,
                             onChange={v => handleConfigChange({exposure: v})}
                         />
                     </Row>
+                )}
+                {isManual && config.exposure > exposureLimit && (
+                    <p className="text sm" role="status">
+                        {t("exposureFramerateWarning", {fps: targetFps, limit: exposureLimit})}
+                    </p>
                 )}
 
                 {/* Footer */}

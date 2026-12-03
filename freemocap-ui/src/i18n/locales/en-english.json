@@ -138,6 +138,7 @@
   "closeAllCameras": "Close all cameras",
   "framerate": "Framerate",
   "exposure": "Exposure",
+  "exposureFramerateWarning": "This exposure can lower the frame rate. For {{fps}} FPS, set it to {{limit}} or lower.",
   "fileLabel": "File",
   "timeDelta": "Time delta",
   "pathLabel": "Path",

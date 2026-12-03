@@ -13,7 +13,7 @@ from skellycam.core.camera.config.camera_config import CameraConfigs
 from skellycam.core.camera_group.camera_group_manager import CameraGroupManager, get_or_create_camera_group_manager
 from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry
 from skellycam.core.recorders.videos.recording_info import RecordingInfo
-from skellycam.core.types.type_overloads import CameraIdString
+from skellycam.core.types.type_overloads import CameraGroupIdString, CameraIdString
 
 from freemocap.core.pipeline.posthoc.posthoc_pipeline import PosthocPipeline
 from freemocap.core.pipeline.posthoc.posthoc_pipeline_manager import PosthocPipelineManager
@@ -154,48 +154,47 @@ class FreemocapApplication:
     # Frontend payloads
     # ------------------------------------------------------------------
 
-    async def wait_for_realtime_result(self, timeout: float = 0.5) -> None:
-        """Yield until at least one realtime pipeline has a processed frame ready.
-
-        Used by the websocket relay for an event-driven wake-up. Falls back immediately when no pipeline is alive (camera-only or idle mode).
-        """
-        await self.realtime_pipeline_manager.wait_for_any_result_ready(timeout=timeout)
-
     def get_latest_frontend_payloads(
             self,
-            if_newer_than: FrameNumberInt,
             display_image_sizes: dict[str, dict[str, float]] | None = None,
+            *,
+            last_camera_preview_frames: dict[CameraGroupIdString, FrameNumberInt],
     ) -> tuple[list[FrontendImagePacket], list[PipelineProgressMessage]]:
         # Drain BEFORE evicting so terminal COMPLETE/FAILED messages aren't lost
         posthoc_progress = self.posthoc_pipeline_manager.get_progress_updates()
         posthoc_progress.extend(self.posthoc_pipeline_manager.evict_completed())
         posthoc_progress.extend(self.sync_job_manager.get_progress_updates())
 
-        realtime_pipelines = self.realtime_pipeline_manager.pipelines
-        active_pipelines = [p for p in realtime_pipelines.values() if p.alive]
-
-        if not active_pipelines:
-            # Camera-only / posthoc-only path
-            results: list[FrontendImagePacket] = []
-            for cg_id, payload in self.camera_group_manager.get_latest_frontend_payloads(
-                    if_newer_than=if_newer_than,
-                    display_image_sizes=display_image_sizes,
-            ).items():
-                frame_number, mf_timestamp, image_bytes = payload  # unpack the known tuple shape
-                results.append(FrontendImagePacket(
-                    images_bytearray=image_bytes,
-                    multiframe_timestamp=mf_timestamp,
-                    frontend_payload=FrontendPayload(camera_group_id=cg_id, frame_number=frame_number),
-                ))
+        results: list[FrontendImagePacket] = []
+        if self.camera_group_manager.closing:
             return results, posthoc_progress
 
-        # Realtime pipeline path — delegate to manager, which also returns FrontendImagePacket
-        realtime_pipeline_packets = self.realtime_pipeline_manager.get_latest_frontend_payloads(
-            if_newer_than=if_newer_than,
-            display_image_sizes=display_image_sizes,
-        )
-
-        return realtime_pipeline_packets, posthoc_progress
+        tracking_groups = {p.camera_group.id for p in self.realtime_pipeline_manager.pipelines.values() if p.alive}
+        for group_id, group in self.camera_group_manager.camera_groups.items():
+            last_frame = last_camera_preview_frames.get(group_id, -1)
+            shm = group.shm
+            # SkellyCam's preview helper encodes even when the frame has already been sent.
+            if shm is None or not shm.valid or shm.latest_multiframe_number <= last_frame:
+                continue
+            payload = group.get_latest_frontend_payload(
+                if_newer_than=last_frame,
+                display_image_sizes=display_image_sizes,
+            )
+            if payload is None:
+                continue
+            frame_number, mf_timestamp, image_bytes = payload
+            if frame_number <= last_frame:
+                continue
+            results.append(FrontendImagePacket(
+                images_bytearray=image_bytes,
+                multiframe_timestamp=mf_timestamp,
+                frame_number=FrameNumberInt(frame_number),
+                camera_group_id=group_id,
+                frontend_payload=None if group_id in tracking_groups else FrontendPayload(
+                    camera_group_id=group_id, frame_number=frame_number,
+                ),
+            ))
+        return results, posthoc_progress
 
     # ------------------------------------------------------------------
     # State projection (websocket APP_STATE snapshot)

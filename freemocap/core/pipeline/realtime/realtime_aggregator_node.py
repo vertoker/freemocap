@@ -145,7 +145,6 @@ class RealtimeAggregatorNode(AggregatorNode):
             camera_group_shm_dto: CameraGroupSharedMemoryDTO,
             ipc: PipelineIPC,
             pubsub: PubSubTopicManager,
-            result_ready_event: multiprocessing.synchronize.Event,
             result_consumed_event: multiprocessing.synchronize.Event,
             skeleton_fitter_reset_sub: TopicSubscriptionQueue,
     ) -> "RealtimeAggregatorNode":
@@ -181,7 +180,6 @@ class RealtimeAggregatorNode(AggregatorNode):
                 timing_sub=pubsub.get_subscription(
                     PipelineTimingTopic,
                 ) if config.log_pipeline_times else None,
-                result_ready_event=result_ready_event,
                 result_consumed_event=result_consumed_event,
                 skeleton_fitter_reset_sub=skeleton_fitter_reset_sub,
             ),
@@ -207,7 +205,6 @@ class RealtimeAggregatorNode(AggregatorNode):
             aggregation_output_pub: TopicPublicationQueue,
             timing_pub: TopicPublicationQueue,
             timing_sub: TopicSubscriptionQueue | None,
-            result_ready_event: multiprocessing.synchronize.Event,
             result_consumed_event: multiprocessing.synchronize.Event,
             skeleton_fitter_reset_sub: TopicSubscriptionQueue,
     ) -> None:
@@ -802,6 +799,9 @@ class RealtimeAggregatorNode(AggregatorNode):
                             #     )
 
                 # ---- Publish aggregated output ----
+                # Mark the slot full before publishing so a fast consumer cannot
+                # release it before the producer clears the event.
+                result_consumed_event.clear()
                 aggregation_output_pub.put(
                     AggregationNodeOutputMessage(
                         frame_number=last_received_frame,
@@ -824,11 +824,6 @@ class RealtimeAggregatorNode(AggregatorNode):
                         body_kinematics=body_kinematics,
                     ),
                 )
-                # Mark the slot as full and not-yet-consumed; the consumer
-                # (websocket relay via RealtimePipeline.get_latest_frontend_payload)
-                # flips these in the opposite order on grab.
-                result_consumed_event.clear()
-                result_ready_event.set()
 
         except Exception as e:
             logger.error(

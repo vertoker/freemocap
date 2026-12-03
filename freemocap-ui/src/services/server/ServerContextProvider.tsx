@@ -98,7 +98,6 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
     const pendingKeypointsRef = useRef<ArrayBuffer | null>(null);
     const processingFrameRef = useRef<boolean>(false);
     const frameLoopRef = useRef<number | null>(null);
-    const pendingAckFrameNumberRef = useRef<number | null>(null);
 
     // Cached sorted camera IDs from the last frame
     const lastCameraIdsRef = useRef<string[]>([]);
@@ -154,7 +153,6 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
                 pendingPayloadRef.current = null;
                 pendingJsonPayloadRef.current = null;
                 pendingKeypointsRef.current = null;
-                pendingAckFrameNumberRef.current = null;
                 lastCameraIdsRef.current = [];
                 framerateStoreRef.current.clear();
                 keypointsRef.current = null;
@@ -313,15 +311,6 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
 
         let decodeStartTime = 0;
         const processFrameLoop = (): void => {
-            if (pendingAckFrameNumberRef.current !== null) {
-                ws.send({
-                    type: 'frameAcknowledgment',
-                    frameNumber: pendingAckFrameNumberRef.current,
-                    displayImageSizes: canvasManagerRef.current?.getDisplaySizes(),
-                });
-                pendingAckFrameNumberRef.current = null;
-            }
-
             if (pendingJsonPayloadRef.current !== null) {
                 const jsonPayload = pendingJsonPayloadRef.current;
                 pendingJsonPayloadRef.current = null;
@@ -365,7 +354,11 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({childr
                 } else {
                     if (event.data.byteLength >= 16) {
                         const view = new DataView(event.data);
-                        pendingAckFrameNumberRef.current = Number(view.getBigInt64(8, true));
+                        ws.send({
+                            type: 'frameAcknowledgment',
+                            frameNumber: Number(view.getBigInt64(8, true)),
+                            displayImageSizes: canvasManagerRef.current?.getDisplaySizes(),
+                        });
                     }
                     pendingPayloadRef.current = event.data;
                 }

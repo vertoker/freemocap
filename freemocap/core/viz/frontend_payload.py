@@ -3,7 +3,6 @@ import logging
 import msgspec
 import numpy as np
 from freemocap.core.viz.image_overlay.skeleton_overlay_data import SkeletonOverlayData
-from skellycam.core.camera_group.camera_group import CameraGroup
 from skellycam.core.types.type_overloads import CameraIdString, CameraGroupIdString, MultiframeTimestampFloat
 from skellyforge.data_models.trajectory_3d import Point3d
 
@@ -67,15 +66,12 @@ class FrontendPayload(msgspec.Struct):
 class FrontendImagePacket:
     images_bytearray: bytearray
     multiframe_timestamp: MultiframeTimestampFloat
+    frame_number: FrameNumberInt
+    camera_group_id: CameraGroupIdString
+    frontend_payload: FrontendPayload | None
+
+
+@dataclass(slots=True, frozen=True)
+class FrontendTrackingPacket:
     frontend_payload: FrontendPayload
-    # Optional binary keypoints message. Built when FREEMOCAP_BINARY_KEYPOINTS=1.
-    # Format: see freemocap.api.websocket.binary_keypoints_protocol.
-    keypoints_binary_payload: bytearray | None = None
-
-    @property
-    def frame_number(self) -> FrameNumberInt:
-        return FrameNumberInt(self.frontend_payload.frame_number)
-
-    @property
-    def camera_group_id(self) -> CameraGroupIdString:
-        return self.frontend_payload.camera_group_id
+    keypoints_binary_payload: bytearray | None

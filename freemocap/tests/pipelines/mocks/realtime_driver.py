@@ -61,7 +61,6 @@ def drive_realtime_lockstep(
             )
         outputs.append(got)
 
-        pipeline.result_ready_event.clear()
         pipeline.result_consumed_event.set()
 
         now = time.perf_counter()

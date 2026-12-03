@@ -11,7 +11,6 @@ Responsibilities:
   - Recording orchestration (start/stop across all pipelines)
   - Orderly shutdown
 """
-import asyncio
 import logging
 import multiprocessing
 import multiprocessing.synchronize
@@ -24,8 +23,8 @@ from skellycam.core.types.type_overloads import CameraIdString
 from freemocap.core.pipeline.abcs.pipeline_manager_abc import PipelineManagerABC
 from freemocap.core.pipeline.realtime.realtime_aggregator_node import RealtimePipelineConfig
 from freemocap.core.pipeline.realtime.realtime_pipeline import RealtimePipeline
-from freemocap.core.types.type_overloads import PipelineIdString, FrameNumberInt
-from freemocap.core.viz.frontend_payload import FrontendPayload, FrontendImagePacket
+from freemocap.core.types.type_overloads import PipelineIdString
+from freemocap.core.viz.frontend_payload import FrontendTrackingPacket
 
 logger = logging.getLogger(__name__)
 
@@ -115,37 +114,11 @@ class RealtimePipelineManager(PipelineManagerABC):
     # Frontend payload streaming
     # ------------------------------------------------------------------
 
-    async def wait_for_any_result_ready(self, timeout: float = 0.5) -> None:
-        """Wait until at least one active pipeline has a processed frame ready.
-
-        Returns as soon as any pipeline signals its result_ready_event, or
-        after `timeout` seconds if none does. Falls back to a short sleep when
-        there are no alive pipelines (camera-only or idle mode) so callers
-        don't busy-spin while waiting for a pipeline to start.
-        """
+    def get_latest_tracking_payloads(self) -> list[FrontendTrackingPacket]:
+        latest: list[FrontendTrackingPacket] = []
         with self.lock:
-            alive = [p for p in self.pipelines.values() if p.alive]
-        if not alive:
-            await asyncio.sleep(0.01)
-            return
-        # Wait on all alive pipelines concurrently; return on the first hit.
-        tasks = [asyncio.create_task(p.wait_for_result_ready(timeout)) for p in alive]
-        _done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        for t in pending:
-            t.cancel()
-
-    def get_latest_frontend_payloads(
-            self,
-            if_newer_than: FrameNumberInt,
-            display_image_sizes: dict[str, dict[str, float]] | None = None,
-    ) -> list[FrontendImagePacket]:
-        latest: list[FrontendImagePacket] = []
-        with self.lock:
-            for pipeline_id, pipeline in self.pipelines.items():
-                packet = pipeline.get_latest_frontend_payload(
-                    if_newer_than=if_newer_than,
-                    display_image_sizes=display_image_sizes,
-                )
+            for pipeline in self.pipelines.values():
+                packet = pipeline.get_latest_tracking_payload()
                 if packet is not None:
                     latest.append(packet)
         return latest
